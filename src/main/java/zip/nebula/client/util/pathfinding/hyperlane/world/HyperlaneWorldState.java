@@ -326,12 +326,14 @@ public final class HyperlaneWorldState {
         String safe = name != null ? name : "";
         if (!Objects.equals(this.activeWorldName, safe)) {
             this.activeWorldName = safe;
+            this.roadmapRequested = false;
             this.chunkStore.clearAll();
         }
     }
 
     public synchronized void resetWorldForMapLoad(String name) {
         this.activeWorldName = name != null ? name : "";
+        this.roadmapRequested = false;
         this.chunkStore.clearAll();
     }
 
@@ -344,20 +346,7 @@ public final class HyperlaneWorldState {
     }
 
     public int getLoadedChunkCount() {
-        int count = this.chunkStore.getChunkCount();
-        if (count == 0) {
-            try {
-                LocalPlayer player = MinecraftAccessor.getPlayer();
-                if (player != null) {
-                    BlockPos p = player.blockPosition();
-                    this.chunkStore.getOrPopulateChunk(p.getX() >> 4, p.getZ() >> 4, getAirStateId());
-                    count = this.chunkStore.getChunkCount();
-                }
-            } catch (RuntimeException ex) {
-                NebulaClient.INSTANCE.getLOGGER().debug("Failed to probe player chunk for Hyperlane status", ex);
-            }
-        }
-        return count;
+        return this.chunkStore.getChunkCount();
     }
 
     public long getWorldMutationVersion() {

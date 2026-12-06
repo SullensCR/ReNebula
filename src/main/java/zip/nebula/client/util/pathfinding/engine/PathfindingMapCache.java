@@ -63,6 +63,7 @@ import zip.nebula.client.util.pathfinding.engine.cache.MapCacheArchiveManager;
 import zip.nebula.client.util.pathfinding.engine.cache.MapCacheCoroutines;
 import zip.nebula.client.util.pathfinding.engine.cache.MapCacheSectionCodec;
 import zip.nebula.client.util.pathfinding.grid.BlockStateTableSerializer;
+import zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneWorldState;
 import zip.nebula.client.util.pathfinding.physics.PlayerPhysicsProfileTracker;
 import zip.nebula.client.util.pathfinding.walk.WalkCosts;
 import zip.nebula.client.util.player.MinecraftAccessor;
@@ -98,6 +99,7 @@ public final class PathfindingMapCache {
     public static long currentLastTimestamp;
     private static volatile long lastPeriodicSaveMs = 0L;
     private static volatile int lastSavedChunkCount = 0;
+    private static volatile long lastSavedMutationVersion = -1L;
     private static final long PERIODIC_SAVE_INTERVAL_MS = 30_000L;
 
     static {
@@ -123,9 +125,15 @@ public final class PathfindingMapCache {
         if (matchingStage == null) {
             return;
         }
-        int savedChunks = NativePathfinderBridge.INSTANCE.saveMapCacheFile(this.resolveFile(matchingStage).getAbsolutePath());
+        File targetFile = this.resolveFile(matchingStage);
+        long currentMutationVersion = HyperlaneWorldState.INSTANCE.getWorldMutationVersion();
+        if (currentMutationVersion == lastSavedMutationVersion && targetFile.isFile()) {
+            return;
+        }
+        int savedChunks = NativePathfinderBridge.INSTANCE.saveMapCacheFile(targetFile.getAbsolutePath());
         if (savedChunks > 0) {
             lastSavedChunkCount = savedChunks;
+            lastSavedMutationVersion = currentMutationVersion;
             lastPeriodicSaveMs = System.currentTimeMillis();
             NebulaClient.INSTANCE.getLOGGER().info(
                     "Saved the pathfinder map for " + activeLabel + " (" + savedChunks + " chunks)."
@@ -282,6 +290,8 @@ public final class PathfindingMapCache {
         if (currentPair == null || transitionedFromUnknown) {
             if (transitionedFromUnknown) {
                 this.updateMapCacheSafe();
+            } else if (stage != SkyBlockProfileTracker.Stage.UNKNOWN) {
+                this.snapshotLoadedChunksAroundPlayer();
             }
             pairValue = TuplesKt.to(atomicCounter.get(), stage);
             KotlinReflectBridge.Channel_trySend_JP2dKIU(channel, Unit.INSTANCE);
@@ -477,8 +487,9 @@ public final class PathfindingMapCache {
             return;
         }
         lastPeriodicSaveMs = now;
+        long currentMutationVersion = HyperlaneWorldState.INSTANCE.getWorldMutationVersion();
         NativePathfinderBridge.WalkIndexStatus status = NativePathfinderBridge.INSTANCE.getWalkIndexStatus();
-        if (status != null && status.chunkCount() > lastSavedChunkCount) {
+        if (status != null && (status.chunkCount() > lastSavedChunkCount || currentMutationVersion != lastSavedMutationVersion)) {
             this.updateMapCache();
         }
     }
@@ -548,6 +559,15 @@ public final class PathfindingMapCache {
 
         LocalPlayer player = MinecraftAccessor.getPlayer();
         if (player == null) {
+            return;
+        }
+        this.snapshotLoadedChunksAroundPlayer();
+    }
+
+    private void snapshotLoadedChunksAroundPlayer() {
+        ClientLevel level = MinecraftAccessor.getLevel();
+        LocalPlayer player = MinecraftAccessor.getPlayer();
+        if (level == null || player == null) {
             return;
         }
         BlockPos playerPos = player.blockPosition();
@@ -684,12 +704,14 @@ public final class PathfindingMapCache {
             int chunkCount = ((Number) loadResult.component2()).intValue();
             if (loaded) {
                 lastSavedChunkCount = chunkCount;
+                lastSavedMutationVersion = HyperlaneWorldState.INSTANCE.getWorldMutationVersion();
                 lastPeriodicSaveMs = System.currentTimeMillis();
                 NebulaClient.INSTANCE.getLOGGER().info(
                         "Loaded the pathfinder map for " + worldName + " (" + chunkCount + " chunks)."
                 );
             } else {
                 lastSavedChunkCount = 0;
+                lastSavedMutationVersion = -1L;
                 lastPeriodicSaveMs = System.currentTimeMillis();
             }
             cachedActive = true;

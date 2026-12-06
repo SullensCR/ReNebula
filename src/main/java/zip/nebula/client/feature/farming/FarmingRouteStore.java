@@ -110,7 +110,9 @@ public final class FarmingRouteStore {
     }
 
     public final boolean isReady() {
-        return Objects.equals(label, SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT());
+        FarmingRouteStoreSyncRenderer.ensureLoadedIfNeeded();
+        String profileKey = FarmingRouteStoreSyncRenderer.resolveProfileKey();
+        return !profileKey.isEmpty() && Objects.equals(label, profileKey);
     }
 
     public static final Comparable resolveComparableForRatio(float floatVal, Triple triple) {

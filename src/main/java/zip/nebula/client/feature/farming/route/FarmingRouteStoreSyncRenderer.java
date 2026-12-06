@@ -1,6 +1,12 @@
 package zip.nebula.client.feature.farming.route;
 
 import java.awt.Color;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -9,7 +15,6 @@ import java.util.Set;
 import kotlin.Pair;
 import kotlin.Unit;
 import kotlin.collections.CollectionsKt;
-import kotlin.jvm.functions.Function2;
 import kotlin.time.TimeMark;
 import kotlin.time.TimeSource.Monotonic.ValueTimeMark;
 import net.minecraft.world.phys.AABB;
@@ -20,10 +25,10 @@ import zip.nebula.client.event.RenderEvents.Render3DEvent;
 import zip.nebula.client.feature.farming.FarmRouteValidator;
 import zip.nebula.client.feature.farming.FarmingMacroFeature;
 import zip.nebula.client.feature.farming.FarmingRouteStore;
-import zip.nebula.client.network.dto.telemetry.StringPacketPayload;
-import zip.nebula.client.network.ws.BackendRpcClient;
+import zip.nebula.client.module.farming.FarmingModule;
 import zip.nebula.client.skyblock.scoreboard.SkyBlockProfileTracker;
 import zip.nebula.client.ui.compose.facade.KotlinStdlib;
+import zip.nebula.client.util.io.ClientFileStore;
 import zip.nebula.client.util.kotlin.KotlinReflectBridge;
 import zip.nebula.client.util.render.ColorUtil;
 import zip.nebula.client.util.render.WorldRender3D;
@@ -58,6 +63,34 @@ public final class FarmingRouteStoreSyncRenderer {
         );
     }
 
+    public static String resolveProfileKey() {
+        String extendedText = SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT();
+        if (extendedText != null && !extendedText.isBlank()) {
+            return extendedText.trim();
+        }
+        String auxText = SkyBlockProfileTracker.INSTANCE.getAUX_TEXT();
+        if (auxText != null && !auxText.isBlank()) {
+            return auxText.trim();
+        }
+        if (Objects.equals(MacroLifecycleManager.INSTANCE.getActiveMacro(), FarmingMacroFeature.INSTANCE)
+            || FarmEditorFeature.INSTANCE.isUiState()
+            || (SkyBlockProfileTracker.INSTANCE.getEntry() == SkyBlockProfileTracker.Stage.GARDEN
+                && !SkyBlockProfileTracker.INSTANCE.isProfileReady())) {
+            return "default";
+        }
+        return "";
+    }
+
+    public static void ensureLoadedIfNeeded() {
+        if (FarmingRouteStore.timeMark != null || FarmingRouteStore.ENABLED) {
+            return;
+        }
+        String profileKey = resolveProfileKey();
+        if (shouldMaintainSession(profileKey) && !Objects.equals(profileKey, FarmingRouteStore.label)) {
+            syncActiveProfile(profileKey);
+        }
+    }
+
     public static void handleTickPre() {
         if (FarmingRouteStore.timeMark != null && FarmingRouteStore.timeMark.hasPassedNow() && !FarmingRouteStore.ENABLED) {
             pushRemoteSave();
@@ -65,16 +98,16 @@ public final class FarmingRouteStoreSyncRenderer {
         if (FarmingRouteStore.timeMark != null || FarmingRouteStore.ENABLED) {
             return;
         }
-        String extendedText = SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT();
-        if (shouldMaintainSession(extendedText)) {
-            syncActiveProfile(extendedText);
+        String profileKey = resolveProfileKey();
+        if (shouldMaintainSession(profileKey)) {
+            syncActiveProfile(profileKey);
         } else if (FarmingRouteStore.label != null) {
             expireIdleSession();
         }
     }
 
-    private static boolean shouldMaintainSession(String extendedText) {
-        if (extendedText.isEmpty()) {
+    private static boolean shouldMaintainSession(String profileKey) {
+        if (profileKey == null || profileKey.isEmpty()) {
             return false;
         }
         if (Objects.equals(MacroLifecycleManager.INSTANCE.getActiveMacro(), FarmingMacroFeature.INSTANCE)) {
@@ -87,15 +120,13 @@ public final class FarmingRouteStoreSyncRenderer {
             && !SkyBlockProfileTracker.INSTANCE.isProfileReady();
     }
 
-    private static void syncActiveProfile(String extendedText) {
+    private static void syncActiveProfile(String profileKey) {
         FarmingRouteStore.timeMarkSecondary = null;
-        if (Objects.equals(extendedText, FarmingRouteStore.label)) {
+        if (Objects.equals(profileKey, FarmingRouteStore.label)) {
             return;
         }
         resetStoreState();
-        if (FarmingRouteStore.timeMarkPrimary == null || FarmingRouteStore.timeMarkPrimary.hasPassedNow()) {
-            requestRemoteLoad(extendedText);
-        }
+        requestRemoteLoad(profileKey);
     }
 
     private static void expireIdleSession() {
@@ -115,21 +146,48 @@ public final class FarmingRouteStoreSyncRenderer {
         }
     }
 
+    private static Path resolveLocalProfileFile(String profileId) {
+        File routesDir = ClientFileStore.INSTANCE.resolveDirectory(
+            FarmingModule.INSTANCE.getConfigManager().getBaseDir(),
+            "routes"
+        );
+        String sanitized = profileId.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (sanitized.isEmpty()) {
+            sanitized = "default";
+        }
+        return new File(routesDir, sanitized + ".json").toPath();
+    }
+
     public static void requestRemoteLoad(String profileId) {
-        FarmingRouteStore.timeMarkPrimary = KotlinStdlib.valueTimeMarkBox(
-            KotlinReflectBridge.TimeSource$Monotonic$ValueTimeMark_plus_LRDsOJo(
-                KotlinStdlib.monotonicMarkNow(), FarmingRouteStore.TIMESTAMP_SECONDARY
-            )
-        );
-        BackendRpcClient.INSTANCE.sendRpcRequest(
-            (short) 4,
-            new StringPacketPayload(profileId).encodeToBytes(),
-            (Function2) (code, payload) -> onRemoteLoadCallback(profileId, ((Number) code).byteValue(), (byte[]) payload)
-        );
+        if (profileId == null || profileId.isEmpty()) {
+            return;
+        }
+        Path file = resolveLocalProfileFile(profileId);
+        if (Files.isRegularFile(file)) {
+            try {
+                String raw = Files.readString(file, StandardCharsets.UTF_8);
+                FarmingRouteStore.json.getSerializersModule();
+                FarmingRouteStore.FarmingSetupsData decoded = (FarmingRouteStore.FarmingSetupsData) FarmingRouteStore.json.decodeFromString(
+                    FarmingRouteStore.FarmingSetupsData.COMPANION.getKSerializer(),
+                    raw
+                );
+                FarmingRouteStore.farmingSetupsData = decoded;
+                FarmingRouteStore.lookupMap.clear();
+            } catch (Exception ex) {
+                NebulaClient.INSTANCE.getLOGGER().error("Failed to read local farming setups from {}", file, ex);
+                FarmingRouteStore.farmingSetupsData = new FarmingRouteStore.FarmingSetupsData(null, null, null, null, null, 31, null);
+                FarmingRouteStore.lookupMap.clear();
+            }
+        } else {
+            FarmingRouteStore.farmingSetupsData = new FarmingRouteStore.FarmingSetupsData(null, null, null, null, null, 31, null);
+            FarmingRouteStore.lookupMap.clear();
+        }
+        FarmingRouteStore.timestamp = System.currentTimeMillis();
+        FarmingRouteStore.label = profileId;
     }
 
     public static Unit onRemoteLoadCallback(String profileId, byte code, byte[] payload) {
-        if (Objects.equals(SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT(), profileId)) {
+        if (Objects.equals(resolveProfileKey(), profileId)) {
             handleRemoteLoadResponse(profileId, code, payload);
         }
         return Unit.INSTANCE;
@@ -148,22 +206,37 @@ public final class FarmingRouteStoreSyncRenderer {
 
     public static void pushRemoteSave() {
         String currentLabel = FarmingRouteStore.label;
-        if (currentLabel == null) {
+        if (currentLabel == null || currentLabel.isEmpty()) {
             return;
         }
         FarmingRouteStore.ENABLED = true;
         FarmingRouteStore.timeMark = null;
-        FarmingRouteStore.json.getSerializersModule();
-        String encoded = FarmingRouteStore.json.encodeToString(
-            FarmingRouteStore.FarmingSetupsData.COMPANION.getKSerializer(),
-            FarmingRouteStore.farmingSetupsData
-        );
-        byte[] payloadBytes = new StringPacketPayload.SessionAuthPayload(currentLabel, FarmingRouteStore.timestamp, encoded).toByteArray();
-        BackendRpcClient.INSTANCE.sendRpcRequest(
-            (short) 5,
-            payloadBytes,
-            (Function2) (code, payload) -> onRemoteSaveCallback(((Number) code).byteValue(), (byte[]) payload)
-        );
+        try {
+            FarmingRouteStore.json.getSerializersModule();
+            String encoded = FarmingRouteStore.json.encodeToString(
+                FarmingRouteStore.FarmingSetupsData.COMPANION.getKSerializer(),
+                FarmingRouteStore.farmingSetupsData
+            );
+            Path target = resolveLocalProfileFile(currentLabel);
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Path tmp = target.resolveSibling(target.getFileName().toString() + ".tmp");
+            Files.writeString(tmp, encoded, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicEx) {
+                NebulaClient.INSTANCE.getLOGGER().debug("Atomic move unavailable for {}, falling back", target, atomicEx);
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+            FarmingRouteStore.timestamp = System.currentTimeMillis();
+        } catch (Exception ex) {
+            NebulaClient.INSTANCE.getLOGGER().error("Failed to save local farming setups for {}", currentLabel, ex);
+            NebulaChatLogger.processTextPrimary("Failed to save your farms locally.");
+        } finally {
+            FarmingRouteStore.ENABLED = false;
+        }
     }
 
     public static Unit onRemoteSaveCallback(byte code, byte[] payload) {

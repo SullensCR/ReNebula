@@ -139,6 +139,19 @@ class AllModulesRecoveryTest {
         String surfSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/world/HyperlaneSurfaceEvaluator.java"));
         assertTrue(surfSrc.contains("FLAG_FULL_TOP"), "HyperlaneSurfaceEvaluator must include O(1) full-block standing fast-path");
 
+        String farmingSyncSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/farming/route/FarmingRouteStoreSyncRenderer.java"));
+        assertFalse(farmingSyncSrc.contains("BackendRpcClient.INSTANCE.sendRpcRequest"), "FarmingRouteStoreSyncRenderer must persist locally offline instead of blocking on backend RPC");
+        assertTrue(farmingSyncSrc.contains("resolveProfileKey()"), "FarmingRouteStoreSyncRenderer must resolve profile key with offline fallback");
+
+        String chunkStoreSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/world/HyperlaneChunkStore.java"));
+        assertFalse(chunkStoreSrc.contains("populateSmallChunkRect"), "handleListCachedChunksInRect must be a pure read like native hyperlane.dll");
+
+        String worldStateSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/world/HyperlaneWorldState.java"));
+        assertFalse(worldStateSrc.contains("Failed to probe player chunk"), "getLoadedChunkCount must not scrape live chunks during world transitions");
+
+        String mapCacheIoSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/world/HyperlaneMapCacheIo.java"));
+        assertTrue(mapCacheIoSrc.contains("CODEC_DEFLATE"), "HyperlaneMapCacheIo must support DEFLATE-compressed HLW3 sections");
+
         // Verify WindowInfoAdapter exposes real non-zero IntSize through Compose's WindowInfo contract
         zip.nebula.client.ui.compose.adapter.WindowInfoAdapter adapter = new zip.nebula.client.ui.compose.adapter.WindowInfoAdapter() {
             @Override public boolean isWindowFocused() { return true; }
@@ -156,5 +169,71 @@ class AllModulesRecoveryTest {
         int py = (int) (pos & 0xFFFFFFFFL);
         assertEquals(1200, px, "Dropdown X must anchor to widget left, not clamp to top-left");
         assertEquals(640, py, "Dropdown Y must anchor below widget bottom, not clamp to top-left");
+    }
+
+    @Test
+    void hyperlaneMapCacheIoCompressesAndRoundTripsHlw3() throws IOException {
+        zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneWorldState state =
+            zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneWorldState.INSTANCE;
+        zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Writer pal =
+            new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Writer(256);
+        // 2 shapes: shape 0 = empty, shape 1 = full cube 0..1
+        pal.writeI32(2);
+        pal.writeU16(0);
+        pal.writeU16(1)
+            .writeF64(0.0).writeF64(0.0).writeF64(0.0)
+            .writeF64(1.0).writeF64(1.0).writeF64(1.0);
+        // 2 states: state 0 = air (shape 0), state 1 = stone (shape 1)
+        pal.writeI32(2);
+        pal.writeI32(0).writeU8(0).writeU8(0).writeI32(0).writeU8(0).writeF32(0f).writeU8(0)
+            .writeF32(0f).writeF32(0f).writeF32(0f).writeF32(0f).writeF32(0f).writeF32(0f).writeUtf8("minecraft:air");
+        pal.writeI32(0).writeU8(1).writeU8(16).writeI32(1).writeU8(0).writeF32(0f).writeU8(0)
+            .writeF32(0f).writeF32(0f).writeF32(0f).writeF32(1f).writeF32(1f).writeF32(1f).writeUtf8("minecraft:stone");
+        pal.writeU16(0); // airStateId = 0
+        state.handleLoadPaletteOpcode(pal.toByteArray());
+        assertTrue(state.isPaletteLoaded(), "Synthetic palette must load cleanly");
+        state.resetWorldForMapLoad("garden");
+
+        short[] secBlocks = new short[4096];
+        secBlocks[0] = 1;
+        secBlocks[17] = 1;
+        secBlocks[4095] = 1;
+        zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.SectionData[] secs = {
+            zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.SectionData.ofArray(secBlocks)
+        };
+        state.getChunkStore().putChunkColumn(
+            new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.ChunkColumn(2, -3, 4, secs)
+        );
+
+        Path tmpFile = Files.createTempFile("opennebula-hlw3-test-", ".hlw");
+        try {
+            byte[] saveReq = new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Writer(64)
+                .writeUtf8(tmpFile.toString()).toByteArray();
+            byte[] saveResp = zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneMapCacheIo.handleSaveMapCacheFile(saveReq, state);
+            int saved = new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Reader(saveResp).readI32();
+            assertEquals(1, saved, "Expected 1 chunk saved");
+            assertTrue(Files.size(tmpFile) < 1024L, "DEFLATE-compressed single sparse section should be well under 1 KB");
+
+            byte[] verResp = zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneMapCacheIo.handleQueryMapFileVersion(saveReq);
+            var vr = new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Reader(verResp);
+            assertTrue(vr.readBool(), "Saved HLW3 header must validate");
+            assertEquals(zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneMapCacheIo.MAP_VERSION, vr.readI32());
+
+            state.resetWorldForMapLoad("empty");
+            assertEquals(0, state.getLoadedChunkCount());
+
+            byte[] loadReq = new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Writer(64)
+                .writeUtf8("garden").writeUtf8(tmpFile.toString()).toByteArray();
+            byte[] loadResp = zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneMapCacheIo.handleLoadMapCacheFile(loadReq, state);
+            var lr = new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Reader(loadResp);
+            assertTrue(lr.readBool(), "Compressed HLW3 file must load cleanly");
+            assertEquals(1, lr.readI32());
+            assertEquals(1, state.getBlockStateId(32, 64, -48));
+            assertEquals(0, state.getBlockStateId(33, 64, -48));
+            assertEquals(1, state.getBlockStateId(47, 79, -33));
+        } finally {
+            Files.deleteIfExists(tmpFile);
+            state.resetWorldForMapLoad("");
+        }
     }
 }

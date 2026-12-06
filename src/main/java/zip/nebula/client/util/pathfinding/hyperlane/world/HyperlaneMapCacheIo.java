@@ -1,5 +1,6 @@
 package zip.nebula.client.util.pathfinding.hyperlane.world;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -10,6 +11,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.zip.DataFormatException;
+import java.util.zip.Deflater;
+import java.util.zip.Inflater;
 import zip.nebula.client.NebulaClient;
 import zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.ChunkColumn;
 import zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.SectionData;
@@ -22,6 +26,8 @@ public final class HyperlaneMapCacheIo {
     private static final int TAG_NAME = 0x454D414E;
     private static final int TAG_CHNK = 0x4B4E4843;
     private static final int CODEC_RAW = 0;
+    private static final int CODEC_DEFLATE = 1;
+    private static final int MAX_DECOMPRESSED_BYTES = 256 * 1024 * 1024;
 
     private HyperlaneMapCacheIo() {
     }
@@ -129,10 +135,17 @@ public final class HyperlaneMapCacheIo {
     }
 
     private static byte[] encodeHlw3Archive(long paletteHash, byte[] nameBytes, byte[] chnkPayload) {
+        byte[] compressedName = deflateRaw(nameBytes);
+        byte[] compressedChnk = deflateRaw(chnkPayload);
+        int nameCodec = compressedName.length < nameBytes.length ? CODEC_DEFLATE : CODEC_RAW;
+        byte[] storedName = nameCodec == CODEC_DEFLATE ? compressedName : nameBytes;
+        int chnkCodec = compressedChnk.length < chnkPayload.length ? CODEC_DEFLATE : CODEC_RAW;
+        byte[] storedChnk = chnkCodec == CODEC_DEFLATE ? compressedChnk : chnkPayload;
+
         int entryCount = 2;
         int headerAndDirSize = 24 + entryCount * 16;
         HyperlaneBinaryCodec.Writer writer = new HyperlaneBinaryCodec.Writer(
-            headerAndDirSize + nameBytes.length + chnkPayload.length
+            headerAndDirSize + storedName.length + storedChnk.length
         );
         writer.writeI32(MAGIC_HLW3)
             .writeI32(FORMAT_REVISION)
@@ -140,11 +153,64 @@ public final class HyperlaneMapCacheIo {
             .writeI32(MAP_VERSION)
             .writeI32(entryCount);
 
-        writer.writeI32(TAG_NAME).writeI32(CODEC_RAW).writeI32(nameBytes.length).writeI32(nameBytes.length);
-        writer.writeI32(TAG_CHNK).writeI32(CODEC_RAW).writeI32(chnkPayload.length).writeI32(chnkPayload.length);
-        writer.writeBytes(nameBytes);
-        writer.writeBytes(chnkPayload);
+        writer.writeI32(TAG_NAME).writeI32(nameCodec).writeI32(storedName.length).writeI32(nameBytes.length);
+        writer.writeI32(TAG_CHNK).writeI32(chnkCodec).writeI32(storedChnk.length).writeI32(chnkPayload.length);
+        writer.writeBytes(storedName);
+        writer.writeBytes(storedChnk);
         return writer.toByteArray();
+    }
+
+    private static byte[] deflateRaw(byte[] input) {
+        Deflater deflater = new Deflater(Deflater.BEST_SPEED, true);
+        try {
+            deflater.setInput(input);
+            deflater.finish();
+            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, input.length / 4));
+            byte[] buf = new byte[16384];
+            while (!deflater.finished()) {
+                int n = deflater.deflate(buf);
+                if (n <= 0) {
+                    break;
+                }
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        } finally {
+            deflater.end();
+        }
+    }
+
+    private static byte[] inflateRaw(byte[] compressed, int expectedSize) {
+        if (expectedSize < 0 || expectedSize > MAX_DECOMPRESSED_BYTES) {
+            return null;
+        }
+        Inflater inflater = new Inflater(true);
+        try {
+            inflater.setInput(compressed);
+            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, expectedSize));
+            byte[] buf = new byte[16384];
+            int total = 0;
+            while (!inflater.finished()) {
+                int n = inflater.inflate(buf);
+                if (n == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) {
+                        break;
+                    }
+                } else {
+                    total += n;
+                    if (total > MAX_DECOMPRESSED_BYTES) {
+                        return null;
+                    }
+                    out.write(buf, 0, n);
+                }
+            }
+            return out.toByteArray();
+        } catch (DataFormatException ex) {
+            NebulaClient.INSTANCE.getLOGGER().debug("Failed inflating Hyperlane cache section", ex);
+            return null;
+        } finally {
+            inflater.end();
+        }
     }
 
     private static void atomicWriteBytes(Path target, byte[] bytes) throws IOException {
@@ -215,23 +281,25 @@ public final class HyperlaneMapCacheIo {
         int[] tags = new int[entryCount];
         int[] codecs = new int[entryCount];
         int[] storedSizes = new int[entryCount];
+        int[] rawSizes = new int[entryCount];
         for (int i = 0; i < entryCount; i++) {
             tags[i] = fReader.readI32();
             codecs[i] = fReader.readI32();
             storedSizes[i] = fReader.readI32();
-            fReader.readI32();
-            if (storedSizes[i] < 0) {
+            rawSizes[i] = fReader.readI32();
+            if (storedSizes[i] < 0 || rawSizes[i] < 0) {
                 return null;
             }
         }
-        return readTargetDirectorySection(fReader, tags, codecs, storedSizes);
+        return readTargetDirectorySection(fReader, tags, codecs, storedSizes, rawSizes);
     }
 
     private static byte[] readTargetDirectorySection(
         HyperlaneBinaryCodec.Reader fReader,
         int[] tags,
         int[] codecs,
-        int[] storedSizes
+        int[] storedSizes,
+        int[] rawSizes
     ) {
         byte[] chnkBytes = null;
         for (int i = 0; i < tags.length; i++) {
@@ -242,10 +310,16 @@ public final class HyperlaneMapCacheIo {
             if (tags[i] != TAG_CHNK) {
                 continue;
             }
-            if (codecs[i] != CODEC_RAW) {
+            if (codecs[i] == CODEC_RAW) {
+                chnkBytes = sectionBytes;
+            } else if (codecs[i] == CODEC_DEFLATE) {
+                chnkBytes = inflateRaw(sectionBytes, rawSizes[i]);
+                if (chnkBytes == null) {
+                    return null;
+                }
+            } else {
                 return null;
             }
-            chnkBytes = sectionBytes;
         }
         return chnkBytes;
     }

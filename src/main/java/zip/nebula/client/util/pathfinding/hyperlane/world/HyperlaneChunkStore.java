@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import zip.nebula.client.NebulaClient;
+import zip.nebula.client.util.pathfinding.engine.PathfindingMapCache;
 import zip.nebula.client.util.player.MinecraftAccessor;
 
 public final class HyperlaneChunkStore {
@@ -249,6 +250,9 @@ public final class HyperlaneChunkStore {
     }
 
     private ChunkColumn tryPopulateFromLiveLevel(int chunkX, int chunkZ, int airStateId) {
+        if (!PathfindingMapCache.INSTANCE.isActive()) {
+            return null;
+        }
         try {
             ClientLevel level = MinecraftAccessor.getLevel();
             if (level == null) {
@@ -593,7 +597,6 @@ public final class HyperlaneChunkStore {
         if (minX > maxX || minZ > maxZ) {
             return new HyperlaneBinaryCodec.Writer(4).writeI32(0).toByteArray();
         }
-        this.populateSmallChunkRect(minX, minZ, maxX, maxZ, airStateId);
 
         List<ChunkColumn> matching = new ArrayList<>();
         for (ChunkColumn col : this.chunks.values()) {
@@ -608,36 +611,5 @@ public final class HyperlaneChunkStore {
             writer.writeI32(col.chunkX).writeI32(col.chunkZ);
         }
         return writer.toByteArray();
-    }
-
-    private void populateSmallChunkRect(int minX, int minZ, int maxX, int maxZ, int airStateId) {
-        var player = MinecraftAccessor.getPlayer();
-        var mc = MinecraftAccessor.getInstance();
-        int startX = minX;
-        int endX = maxX;
-        int startZ = minZ;
-        int endZ = maxZ;
-        if (player != null && mc != null) {
-            int pcx = player.blockPosition().getX() >> 4;
-            int pcz = player.blockPosition().getZ() >> 4;
-            int viewRadius = ((Number) mc.options.renderDistance().get()).intValue() + 2;
-            startX = Math.max(minX, pcx - viewRadius);
-            endX = Math.min(maxX, pcx + viewRadius);
-            startZ = Math.max(minZ, pcz - viewRadius);
-            endZ = Math.min(maxZ, pcz + viewRadius);
-        }
-        if (startX > endX || startZ > endZ) {
-            return;
-        }
-        long spanX = (long) endX - (long) startX + 1L;
-        long spanZ = (long) endZ - (long) startZ + 1L;
-        if (spanX * spanZ > 2048L) {
-            return;
-        }
-        for (int cx = startX; cx <= endX; cx++) {
-            for (int cz = startZ; cz <= endZ; cz++) {
-                getOrPopulateChunk(cx, cz, airStateId);
-            }
-        }
     }
 }
