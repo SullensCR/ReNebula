@@ -157,8 +157,19 @@ public final class DianaEchoPredictor {
         if (predicted == null) {
             return;
         }
-        BlockPos snapped = this.resolveBlockPos(WorldUtils.toBlockPos(predicted));
+        BlockPos rawTarget = WorldUtils.toBlockPos(predicted);
+        BlockPos snapped = this.resolveBlockPos(rawTarget);
         if (snapped == null) {
+            NebulaChatLogger.logText(
+                DianaMacroFeature.INSTANCE.getMacroName(),
+                "No walkable block near burrow guess "
+                    + rawTarget
+                    + " ("
+                    + WorldUtils.getBlockStateOrCached(rawTarget).getBlock()
+                    + ", loaded: "
+                    + MinecraftAccessor.getLevel().isLoaded(rawTarget)
+                    + ")"
+            );
             return;
         }
         if (DianaMacroFeature.INSTANCE.canBlockPos(snapped)) {

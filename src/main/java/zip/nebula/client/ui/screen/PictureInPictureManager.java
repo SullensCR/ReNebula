@@ -14,6 +14,7 @@ import kotlin.ranges.RangesKt;
 import me.kbrewster.eventbus.Subscribe;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.glfw.GLFWNativeWin32;
 import org.lwjgl.system.MemoryStack;
 import zip.nebula.client.NebulaClient;
 import zip.nebula.client.bootstrap.ClientBootstrap;
@@ -615,8 +616,11 @@ public final class PictureInPictureManager {
 
    public final static class NativeWindowHandleBridge {
       public static final long getNativeWindowHandle() {
-         return 0L;
+         try {
+            return GLFWNativeWin32.glfwGetWin32Window(MinecraftAccessor.getInstance().getWindow().handle());
+         } catch (Throwable t) {
+            return 0L;
+         }
       }
-
-}
+   }
 }

@@ -270,6 +270,9 @@ public final class ControlScoreTickTracker {
     }
 
     private void runNativeAction() {
+        if (getCountFallback() == 0) {
+            return;
+        }
         DistanceHolder oldestAim = (DistanceHolder) queue.firstOrNull();
         if (oldestAim == null) {
             return;
@@ -281,13 +284,36 @@ public final class ControlScoreTickTracker {
             return;
         }
         List<TimestampHolder> validGrades = collectValidGrades(oldestAim, oldestSkeleton);
-        if (validGrades.size() < 5) {
+        if (validGrades.size() < 24) {
             return;
         }
-        int bestLead = this.findBestLead(validGrades);
-        if (bestLead != count) {
-            NebulaChatLogger.logText("Control", "Lead " + count + " -> " + bestLead + " (" + validGrades.size() + " grades)");
+        int currentErr = this.resolveCountForItems(validGrades, count, distance);
+        int bestErr = currentErr;
+        int bestLead = count;
+        double bestLag = distance;
+        double[] lagCandidates = new double[]{0.0, 0.5, 1.0, 1.5, 2.0};
+        for (int lead = 1; lead < 13; lead++) {
+            for (double lag : lagCandidates) {
+                if (lag >= (double) lead) {
+                    continue;
+                }
+                int err = this.resolveCountForItems(validGrades, lead, lag);
+                if (err < bestErr) {
+                    bestErr = err;
+                    bestLead = lead;
+                    bestLag = lag;
+                }
+            }
+        }
+        if (bestErr <= currentErr - 3) {
+            NebulaChatLogger.logText(
+                "Control",
+                "Lead " + ((double) count - distance) + " -> " + ((double) bestLead - bestLag)
+                    + " (lag " + bestLead + ", skew " + bestLag + ", grade misses " + currentErr + " -> " + bestErr
+                    + " over " + validGrades.size() + " grades)"
+            );
             count = bestLead;
+            distance = bestLag;
         }
     }
 
@@ -299,61 +325,12 @@ public final class ControlScoreTickTracker {
         List<TimestampHolder> validGrades = new ArrayList<>();
         for (Object obj : recentGrades) {
             TimestampHolder grade = (TimestampHolder) obj;
-            double gradeTick = (double) grade.getTimestamp();
-            if (gradeTick >= oldestAim.getDistance() && gradeTick >= (double) oldestSkeleton.getTimestamp()) {
+            long shiftedTick = grade.getTimestamp() - 12L;
+            if ((double) shiftedTick >= oldestAim.getDistance() && shiftedTick >= oldestSkeleton.getTimestamp()) {
                 validGrades.add(grade);
             }
         }
         return validGrades;
-    }
-
-    private int findBestLead(List<TimestampHolder> validGrades) {
-        double bestErr = Double.MAX_VALUE;
-        int bestLead = count;
-        for (int lead = 1; lead <= 12; lead++) {
-            double totalErr = this.evaluateLeadError(validGrades, lead);
-            if (totalErr < bestErr) {
-                bestErr = totalErr;
-                bestLead = lead;
-            }
-        }
-        return bestLead;
-    }
-
-    private double evaluateLeadError(List<TimestampHolder> validGrades, int lead) {
-        double totalErr = 0.0;
-        for (TimestampHolder grade : validGrades) {
-            double evalTime = (double) grade.getTimestamp() - (double) lead;
-            DistanceHolder aim = (DistanceHolder) this.resolvePayloadForItems(
-                queue,
-                evalTime,
-                holder -> ((DistanceHolder) holder).getDistance()
-            );
-            ControlAimPredictor.TimestampHolder skel = (ControlAimPredictor.TimestampHolder) this.resolvePayloadForItems(
-                ControlSkeletonTracker.INSTANCE.getQueue(),
-                evalTime,
-                holder -> (double) ((ControlAimPredictor.TimestampHolder) holder).getTimestamp()
-            );
-            if (aim != null && skel != null) {
-                double angle = this.computeDistance(aim, skel.getVec());
-                int expected = resolveExpectedGrade(angle);
-                totalErr += Math.abs(expected - grade.getCount());
-            }
-        }
-        return totalErr;
-    }
-
-    private static int resolveExpectedGrade(double angle) {
-        if (angle <= distanceArray[0]) {
-            return 3;
-        }
-        if (angle <= distanceArray[1]) {
-            return 2;
-        }
-        if (angle <= distanceArray[2]) {
-            return 1;
-        }
-        return 0;
     }
 
     private Object resolvePayloadForItems(List list, double doubleVal, Function1 callback) {

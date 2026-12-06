@@ -41,11 +41,13 @@ import zip.nebula.client.core.NebulaRuntime;
 import zip.nebula.client.event.WorldEvents.WorldChangeEvent;
 import zip.nebula.client.feature.FeatureBase;
 import zip.nebula.client.feature.failsafes.detector.FailsafeDetector;
+import zip.nebula.client.feature.failsafes.detector.FailsafeWarpDetector;
 import zip.nebula.client.feature.mining.DwarvenCommissionsMacroFeature;
 import zip.nebula.client.feature.mining.MiningMacroFeature;
 import zip.nebula.client.feature.mining.commissions.ForgeSetup;
 import zip.nebula.client.model.Role;
 import zip.nebula.client.module.misc.FailsafesModule;
+import zip.nebula.client.skyblock.scoreboard.SkyBlockProfileTracker;
 import zip.nebula.client.skyblock.tab.TabListStateTracker;
 import zip.nebula.client.ui.compose.facade.KotlinStdlib;
 import zip.nebula.client.util.math.CooldownTimer;
@@ -135,34 +137,32 @@ public final class FakeVoidFailsafeFeature implements FailsafeDetector, FeatureB
             return false;
         }
 
-        if (player.getMaxHealth() <= 20.0F) {
+        if (player.getMaxHealth() <= 500.0F) {
             return false;
         }
 
-        if (!entries.contains(activeMacro) || !this.getEnabled()) {
+        if ((double) (player.getHealth() / player.getMaxHealth()) < 0.8) {
+            TIMEOUT_DURATION.reset();
             return false;
         }
 
-        if (!CooldownTimer.hasElapsedWithDefaults(ALT_TIMEOUT_DURATION, false, 1, null)) {
+        if (FailsafeWarpDetector.INSTANCE.isCooldownTimer()) {
             return false;
         }
 
-        if (this.shouldItems()) {
-            return true;
+        if (!CooldownTimer.hasElapsedWithDefaults(TIMEOUT_DURATION, false, 1, null)
+            || !CooldownTimer.hasElapsedWithDefaults(ALT_TIMEOUT_DURATION, false, 1, null)) {
+            return false;
         }
 
-        if (KotlinStdlib.durationCompare(
-                KotlinStdlib.instantMinus(System.INSTANCE.now(), DeathFailsafe.instant),
-                DurationKt.toDuration(5, DurationUnit.SECONDS)
-            )
-            < 0) {
-            return true;
+        if (activeMacro.isPausedOrTravelling()
+            || !entries.contains(activeMacro)
+            || SkyBlockProfileTracker.INSTANCE.getEntry() != SkyBlockProfileTracker.Stage.DWARVEN_MINES) {
+            return false;
         }
 
-        if (player.getY() < 0.0 || vec.y - player.getY() > 20.0) {
-            if (TIMEOUT_DURATION.hasElapsed(true)) {
-                this.triggerFailsafe(vec);
-            }
+        if (vec.distanceTo(new Vec3(-48.5, 200.0, -121.5)) < 5.0 && !this.shouldItems()) {
+            this.triggerFailsafe(null);
             return true;
         }
 

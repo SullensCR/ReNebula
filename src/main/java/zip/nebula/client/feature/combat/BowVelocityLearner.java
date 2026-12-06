@@ -359,10 +359,18 @@ public final class BowVelocityLearner {
         double yOffset = Math.abs(avgDy) < 0.05 ? 0.0 : avgDy;
         BowStats.SideArrows sideArrows = new BowStats.SideArrows(yawOffsets, tickLead, yOffset, 0.0, 8, null);
         learnedProfiles.put(weaponId, new LearnedWeaponProfile(roundedAngles, sideArrows, 1));
-        if (!sorted.isEmpty()) {
-            String desc = CollectionsKt.joinToString(sorted, ", ", "", "", -1, "...", BowVelocityLearner::formatSpreadAngle);
-            NebulaChatLogger.logText("BowLearner", "Learned " + weaponId + " spread angles: " + desc);
-        }
+        String desc = CollectionsKt.joinToString(sorted, ", ", "", "", -1, "...", BowVelocityLearner::formatSpreadAngle);
+        NebulaChatLogger.logText(
+            "BowLearner",
+            weaponId
+                + " fired side arrows at "
+                + (desc.isEmpty() ? "none" : desc)
+                + ", "
+                + tickLead
+                + " ticks late, "
+                + NebulaRuntime.formatText(yOffset)
+                + " lower (counts after 2 shots alike)"
+        );
     }
 
     private static CharSequence formatSpreadAngle(Triple<Float, Integer, Double> triple) {

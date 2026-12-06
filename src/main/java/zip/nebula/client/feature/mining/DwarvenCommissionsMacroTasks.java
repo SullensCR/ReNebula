@@ -174,6 +174,8 @@ import zip.nebula.client.feature.mining.vein.solver.VeinContestTracker;
 
 /** Extracted helper routines for {@link DwarvenCommissionsMacroFeature}. */
 final class DwarvenCommissionsMacroTasks {
+    private static int missingEmissaryTicks = 0;
+
     private DwarvenCommissionsMacroTasks() {}
 
     static void processTargetExtended(DwarvenCommissionsMacroFeature self) {
@@ -618,6 +620,7 @@ final class DwarvenCommissionsMacroTasks {
             }
             AbstractClientPlayer abstractClientPlayer4 = (AbstractClientPlayer) obj;
             if (abstractClientPlayer4 != null) {
+                missingEmissaryTicks = 0;
                 ((zip.nebula.client.mixins.accessor.MinecraftAccessor) MinecraftAccessor.getInstance()).invokePick(1.0F);
                 if (MinecraftAccessor.getInstance().hitResult != null && MinecraftAccessor.getInstance().hitResult.getType() == Type.ENTITY && Objects.equals(((EntityHitResult) MinecraftAccessor.getInstance().hitResult).getEntity(), abstractClientPlayer4)) {
                     self.processActionCallback(((kotlin.jvm.functions.Function0) DwarvenCommissionsMacroFeature::resolveTargetCached), ((kotlin.jvm.functions.Function0) DwarvenCommissionsMacroFeature::resolveTargetFiltered));
@@ -627,6 +630,29 @@ final class DwarvenCommissionsMacroTasks {
                     self.processTargetEntity(abstractClientPlayer4);
                     return;
                 }
+            } else if (!Objects.equals(DwarvenCommissionsMacroFeature.selectedEmissaryName, "King")) {
+                BlockPos standPos = (BlockPos) DwarvenCommissionsMacroFeature.primaryLookupMap.get(DwarvenCommissionsMacroFeature.selectedEmissaryName);
+                boolean atEmissaryStand = DwarvenCommissionsMacroFeature.alternateEnabled
+                    || (standPos != null && WorldUtils.distanceFromCorner(standPos, vec) <= 4.0);
+                if (atEmissaryStand) {
+                    if (++missingEmissaryTicks >= 20) {
+                        NebulaChatLogger.processTextPrimary(
+                            self.getMacroName(),
+                            DwarvenCommissionsMacroFeature.selectedEmissaryName + " not found — falling back to King..."
+                        );
+                        missingEmissaryTicks = 0;
+                        PathfindingEngine.INSTANCE.updatePathfindingEngineNow();
+                        DwarvenCommissionsMacroFeature.selectedEmissaryName = "King";
+                        DwarvenCommissionsMacroFeature.alternateEnabled = false;
+                        self.resetState();
+                    } else {
+                        return;
+                    }
+                } else {
+                    missingEmissaryTicks = 0;
+                }
+            } else {
+                missingEmissaryTicks = 0;
             }
             self.resetState();
             BlockPathTarget blockPathTarget = SpatialTargetFactory.fromBlockPos((BlockPos) DwarvenCommissionsMacroFeature.primaryLookupMap.get(DwarvenCommissionsMacroFeature.selectedEmissaryName));
@@ -1225,6 +1251,7 @@ final class DwarvenCommissionsMacroTasks {
         self.processFactor(0.0F);
         DwarvenCommissionsMacroFeature.alternateCount = -1;
         DwarvenCommissionsMacroFeature.selectedEmissaryName = null;
+        missingEmissaryTicks = 0;
         DwarvenCommissionsMacroFeature.secondaryEnabled = false;
         int idx = DwarvenCommissionsMacroFeature.extendedCount++;
         DwarvenCommissionsMacroFeature.clientInterface = null;

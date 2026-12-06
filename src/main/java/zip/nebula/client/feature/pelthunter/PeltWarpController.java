@@ -24,7 +24,7 @@ public final class PeltWarpController {
     }
 
     public final void executePeltWarpNative() {
-        PeltHunterFeature.INSTANCE.executePeltHunterNativeSafe();
+        PeltHunterFeature.INSTANCE.resetTransientState();
         PeltEspFeature.INSTANCE.updatePeltEsp();
         active = true;
         PeltHunterFeature.INSTANCE.setPrimaryActive(true);

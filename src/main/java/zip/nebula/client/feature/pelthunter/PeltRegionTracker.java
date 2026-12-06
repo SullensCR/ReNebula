@@ -10,12 +10,14 @@ import kotlin.collections.CollectionsKt;
 import kotlin.random.Random;
 import kotlin.sequences.Sequence;
 import kotlin.sequences.SequencesKt;
+import zip.nebula.client.util.kotlin.KotlinStringUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import zip.nebula.client.core.MacroLifecycleManager;
 import zip.nebula.client.core.NebulaRuntime;
 import zip.nebula.client.skyblock.tab.TabListManager;
 import zip.nebula.client.skyblock.tab.TabListStateTracker;
@@ -63,6 +65,15 @@ public final class PeltRegionTracker {
         this.awaitingLobbySwapAfterRegion = false;
     }
 
+    public void resetAll() {
+        this.setTargetRegion(null, false);
+        this.currentSidebarRegion = null;
+        this.cachedSidebarLines = null;
+        this.cachedTabLines = null;
+        this.currentStandPos = null;
+        this.waypointIndex = 0;
+    }
+
     public void resetForNewAnimal() {
         this.waypointIndex = 0;
         this.currentStandPos = null;
@@ -82,8 +93,16 @@ public final class PeltRegionTracker {
     }
 
     public void refreshSidebarAndTabRegions(boolean travelingToLocation) {
+        refreshSidebarAndTabRegions(travelingToLocation, PeltHunterFeature.INSTANCE, null);
+    }
+
+    public void refreshSidebarAndTabRegions(
+        boolean travelingToLocation,
+        PeltHunterFeature feature,
+        PeltStateCoordinator coordinator
+    ) {
         refreshSidebarRegion();
-        refreshTabTrapperRegion(travelingToLocation);
+        refreshTabTrapperRegion(travelingToLocation, feature, coordinator);
     }
 
     private void refreshSidebarRegion() {
@@ -106,7 +125,11 @@ public final class PeltRegionTracker {
         this.currentSidebarRegion = detected;
     }
 
-    private void refreshTabTrapperRegion(boolean travelingToLocation) {
+    private void refreshTabTrapperRegion(
+        boolean travelingToLocation,
+        PeltHunterFeature feature,
+        PeltStateCoordinator coordinator
+    ) {
         List<?> tabLines = TabListManager.INSTANCE.getStrippedLines();
         if (this.cachedTabLines == tabLines) {
             return;
@@ -114,25 +137,44 @@ public final class PeltRegionTracker {
         this.cachedTabLines = tabLines;
 
         TrapperRegion detected = null;
-        boolean inTrapperSection = false;
+        boolean foundTrapperWidget = false;
         List<String> collectedLines = new ArrayList<>();
         for (Object lineObj : tabLines) {
             String line = sanitizeAsciiAndAreaSymbol((String) lineObj);
             if (line.contains("Trapper:")) {
-                inTrapperSection = true;
-            }
-            if (inTrapperSection) {
-                collectedLines.add(line);
-                TrapperRegion match = TrapperRegion.findInText(line);
-                if (match != null) {
-                    detected = match;
+                foundTrapperWidget = true;
+            } else if (line.contains("Location: ")) {
+                String locationText = KotlinStringUtils.substringAfter(line, "Location: ").trim();
+                for (TrapperRegion region : TrapperRegion.values()) {
+                    if (locationText.contains(region.getLabel())) {
+                        detected = region;
+                        break;
+                    }
                 }
+            } else if (line.contains("Tracker: ")) {
+                collectedLines.add(line);
             }
         }
 
         this.trapperTabLines = collectedLines;
-        if (detected != null) {
-            this.setTargetRegion(detected, travelingToLocation);
+        this.setTargetRegion(detected, travelingToLocation);
+        if (coordinator != null) {
+            coordinator.setReadyToReturnOnIdle(false);
+        }
+
+        for (String line : this.trapperTabLines) {
+            if (line.contains("Available")) {
+                if (coordinator != null) {
+                    coordinator.setReadyToReturnOnIdle(true);
+                }
+            } else if (coordinator != null) {
+                coordinator.waitForTrapperCooldown(line, false);
+            }
+        }
+
+        if (!foundTrapperWidget && feature != null) {
+            NebulaChatLogger.processTextSecondary(feature.getMacroName(), "Trapper widget is not enabled, stopping the macro.");
+            MacroLifecycleManager.INSTANCE.scheduleMacroTransition(feature, MacroLifecycleManager.Mode.ERROR);
         }
     }
 

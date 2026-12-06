@@ -294,7 +294,8 @@ FeatureBase featureBase = INSTANCE;
         if (TIMEOUT_DURATION.hasElapsed(true)) {
             FailsafeAlertsFeature.INSTANCE.setText(detector.getFailsafeName() + " triggered! Heat: " + currentHeat);
         }
-        if (!Objects.equals(detector, PlayerGriefingFailsafeFeature.INSTANCE)
+        if (currentHeat >= 40
+            && !Objects.equals(detector, PlayerGriefingFailsafeFeature.INSTANCE)
             && RecordingFeature.INSTANCE.getEnabled()
             && RecordingFeature.INSTANCE.getClipOnFailsafe()
             && ALT_TIMEOUT_DURATION.hasElapsed(true)) {
@@ -318,6 +319,7 @@ FeatureBase featureBase = INSTANCE;
             return;
         }
         if (this.getFailsafeTriggerAction() != 0) {
+            NebulaChatLogger.processTextSecondary("Reactions are disabled, continuing...");
             return;
         }
         String reactionType = resolveReactionType(detector, extraData);

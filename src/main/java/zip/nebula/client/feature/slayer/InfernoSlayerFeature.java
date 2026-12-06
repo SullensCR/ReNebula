@@ -358,7 +358,7 @@ public final class InfernoSlayerFeature extends AbstractSlayerMacro implements F
     @Override
     public boolean shouldTriggerSlayerFailsafe() {
         active = SlayerMainFeature.INSTANCE.getChangeSetup() == 0 && SlayerQuestTracker.INSTANCE.getCount() > 0;
-        if (active && this.verifyCombatSetup()) {
+        if (active && !this.verifyCombatSetup()) {
             return false;
         }
         moodygrappleshot.resetState();

@@ -581,13 +581,7 @@ public final class FruitDiggingSession {
                 highValueExpected += durianScore + dragonScore;
             }
         }
-        if (highValueExpected >= 100.0) {
-            return FruitDiggingTileType.TREASURE;
-        }
-        if (this.computeAdjacentFruitStats(cell).getSecond() >= 0.25) {
-            return FruitDiggingTileType.ANCHOR;
-        }
-        return FruitDiggingTileType.MINES;
+        return highValueExpected >= 100.0 ? FruitDiggingTileType.ANCHOR : FruitDiggingTileType.MINES;
     }
 
     public record TileTypeGrouping(Iterable<CarnivalFruitType> source) implements Grouping<CarnivalFruitType, CarnivalFruitType> {

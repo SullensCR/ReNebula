@@ -20,6 +20,7 @@ import kotlin.jvm.functions.Function1;
 import kotlin.jvm.internal.MutablePropertyReference1Impl;
 import kotlin.jvm.internal.PropertyReference1Impl;
 import kotlin.reflect.KProperty;
+import kotlin.time.Clock.System;
 import kotlin.time.DurationKt;
 import kotlin.time.DurationUnit;
 import kotlin.time.Instant;
@@ -65,7 +66,9 @@ import zip.nebula.client.skyblock.scoreboard.SkyBlockProfileTracker;
 import zip.nebula.client.ui.compose.facade.KotlinStdlib;
 import zip.nebula.client.ui.hud.core.HudComposeLocals;
 import zip.nebula.client.util.inventory.HotbarSlotStack;
+import zip.nebula.client.util.kotlin.ClientCoroutineScope;
 import zip.nebula.client.util.kotlin.ComposeStateUtils;
+import zip.nebula.client.util.kotlin.CoroutineUtils;
 import zip.nebula.client.util.math.CooldownTimer;
 import zip.nebula.client.util.pathfinding.engine.MacroTravelSettings;
 import zip.nebula.client.util.player.InputController;
@@ -612,8 +615,18 @@ public final class DianaMacroFeature extends SkyblockMacroBase implements Featur
     public final void executeDianaMacroNative(BlockPos pos) {
         currentLookupCache.put(pos, Unit.INSTANCE);
         DianaBurrowParticleTracker.INSTANCE.resetBlockPos(pos);
-        if (this.getPrefire() != 0) {
-            this.handleBlockPos(pos);
+        if (this.getPrefire() != 0
+            && primaryLookupCache.getIfPresent(pos) == null
+            && lookupCache.getIfPresent(pos) == BurrowType.MOB
+            && KotlinStdlib.durationCompare(
+                KotlinStdlib.instantMinus(System.INSTANCE.now(), lastTriggeredAt),
+                DurationKt.toDuration(2, DurationUnit.SECONDS)
+            ) >= 0) {
+            primaryLookupCache.put(pos, Unit.INSTANCE);
+            CoroutineUtils.launch(
+                ClientCoroutineScope.getCLIENT_SCOPE(),
+                new DianaBurrowDigController.AsyncFetchCoroutine(pos, null)
+            );
         }
     }
 

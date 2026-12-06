@@ -50,17 +50,33 @@ public final class HotmMenuParser {
             return null;
         }
         List<String> cleanedLines = this.cleanLines(loreLines);
+        boolean hasUpgradePrompt = containsUpgradePrompt(cleanedLines);
         boolean unlockAvailable = containsUnlockPrompt(cleanedLines);
         boolean explicitlyLocked = containsLockedMarker(cleanedLines);
-        boolean hasUpgradePrompt = containsUpgradePrompt(cleanedLines);
-        boolean explicitlyUnlocked = containsUnlockedMarker(cleanedLines);
+        boolean maxed = containsMaxedMarker(cleanedLines);
         Integer parsedLevel = parsePerkLevel(cleanedLines);
 
-        boolean unlocked = !unlockAvailable
-            && !explicitlyLocked
-            && (hasUpgradePrompt || explicitlyUnlocked || (parsedLevel != null && parsedLevel > 0));
-        int level = computeClampedLevel(perk, unlocked, parsedLevel);
-        HotmPowderCost nextUpgrade = unlocked ? parseNextUpgradeCost(cleanedLines) : null;
+        Integer maxLevel = perk.getIndex();
+        boolean unlocked;
+        int rawLevel;
+        if (unlockAvailable) {
+            unlocked = false;
+            rawLevel = 0;
+        } else if (explicitlyLocked) {
+            unlocked = false;
+            rawLevel = 0;
+        } else if (maxed) {
+            unlocked = true;
+            rawLevel = maxLevel != null ? maxLevel : 1;
+        } else if (parsedLevel != null) {
+            unlocked = true;
+            rawLevel = parsedLevel;
+        } else {
+            return null;
+        }
+
+        int level = maxLevel != null ? Math.min(rawLevel, maxLevel) : rawLevel;
+        HotmPowderCost nextUpgrade = (unlocked && hasUpgradePrompt) ? parseNextUpgradeCost(cleanedLines) : null;
         return new HotmMenuNode(perk, unlocked, unlockAvailable, level, nextUpgrade);
     }
 
@@ -120,7 +136,7 @@ public final class HotmMenuParser {
 
     private static boolean containsUpgradePrompt(List<String> lines) {
         for (String line : lines) {
-            if (StringsKt.contains(line, "[ UPGRADE ]", true) || StringsKt.contains(line, "Click to upgrade", true)) {
+            if (StringsKt.contains(line, "[ UPGRADE ]", true)) {
                 return true;
             }
         }
@@ -129,7 +145,8 @@ public final class HotmMenuParser {
 
     private static boolean containsUnlockPrompt(List<String> lines) {
         for (String line : lines) {
-            if (StringsKt.equals(line, "Click to unlock!", true)) {
+            if (StringsKt.equals(line, "Click to unlock!", true)
+                || StringsKt.equals(line, "Click to unlock", true)) {
                 return true;
             }
         }
@@ -138,23 +155,18 @@ public final class HotmMenuParser {
 
     private static boolean containsLockedMarker(List<String> lines) {
         for (String line : lines) {
-            if (BLOCKED_PATTERN.containsMatchIn(line)
-                || StringsKt.startsWith(line, "Requires ", true)
-                || StringsKt.equals(line, "Perk Locked!", true)) {
+            if (StringsKt.startsWith(line, "Requires", true)
+                || StringsKt.endsWith(line, "Mountain!", true)
+                || BLOCKED_PATTERN.containsMatchIn(line)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean containsUnlockedMarker(List<String> lines) {
+    private static boolean containsMaxedMarker(List<String> lines) {
         for (String line : lines) {
-            if (StringsKt.equals(line, "UNLOCKED", true)
-                || StringsKt.equals(line, "ENABLED", true)
-                || StringsKt.equals(line, "DISABLED", true)
-                || StringsKt.equals(line, "SELECTED", true)
-                || StringsKt.equals(line, "MAXED!", true)
-                || StringsKt.contains(line, "Click to select!", true)) {
+            if (StringsKt.contains(line, "MAXED", true)) {
                 return true;
             }
         }
@@ -171,16 +183,12 @@ public final class HotmMenuParser {
         return null;
     }
 
-    private static int computeClampedLevel(HotmPerkId perk, boolean unlocked, Integer parsedLevel) {
-        if (!unlocked) {
-            return 0;
-        }
-        int rawLevel = parsedLevel != null ? parsedLevel : 1;
-        Integer maxLevel = perk.getIndex();
-        return maxLevel != null ? Math.min(rawLevel, maxLevel) : rawLevel;
-    }
-
     private static HotmPowderCost parseNextUpgradeCost(List<String> lines) {
+        for (String line : lines) {
+            if (StringsKt.startsWith(line, "Requires", true)) {
+                return null;
+            }
+        }
         for (int index = 0; index < lines.size(); index++) {
             if (StringsKt.equals(lines.get(index), "Cost", true)) {
                 String costLine = CollectionsKt.getOrNull(lines, index + 1);

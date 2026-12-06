@@ -20,6 +20,7 @@ import zip.nebula.client.util.rotation.core.AimSettings;
 import zip.nebula.client.util.rotation.core.ExactAim;
 import zip.nebula.client.util.rotation.core.Rotation;
 import zip.nebula.client.util.rotation.core.RotationController;
+import zip.nebula.client.util.text.NebulaChatLogger;
 
 public final class StaminaArenaNavigator {
     private StaminaArenaNavigator() {
@@ -38,25 +39,47 @@ public final class StaminaArenaNavigator {
             return false;
         }
         StaminaChallengeFeature.blockPos = bestCenter;
-        StaminaChallengeFeature.count = bestCenter.getY() + 1;
-        int minX = bestCenter.getX();
-        int maxX = bestCenter.getX();
-        int minZ = bestCenter.getZ();
-        int maxZ = bestCenter.getZ();
-        while (minX > bestCenter.getX() - 20 && self.canHandleCount(minX - 1, bestCenter.getY(), bestCenter.getZ())) {
-            minX--;
+        StaminaChallengeFeature.count = player.blockPosition().getY();
+        self.applyBlockPos(player.blockPosition());
+        if (StaminaChallengeFeature.seenSet.size() < 300) {
+            StaminaChallengeFeature.blockPos = null;
+            StaminaChallengeFeature.seenSet.clear();
+            return false;
         }
-        while (maxX < bestCenter.getX() + 20 && self.canHandleCount(maxX + 1, bestCenter.getY(), bestCenter.getZ())) {
-            maxX++;
-        }
-        while (minZ > bestCenter.getZ() - 20 && self.canHandleCount(bestCenter.getX(), bestCenter.getY(), minZ - 1)) {
-            minZ--;
-        }
-        while (maxZ < bestCenter.getZ() + 20 && self.canHandleCount(bestCenter.getX(), bestCenter.getY(), maxZ + 1)) {
-            maxZ++;
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        for (Object entry : StaminaChallengeFeature.seenSet) {
+            long key = ((Number) entry).longValue();
+            int x = self.resolveCountForTimestampPrimary(key);
+            int z = self.resolveCountForTimestamp(key);
+            if (x < minX) {
+                minX = x;
+            }
+            if (x > maxX) {
+                maxX = x;
+            }
+            if (z < minZ) {
+                minZ = z;
+            }
+            if (z > maxZ) {
+                maxZ = z;
+            }
         }
         StaminaChallengeFeature.intRange = new IntRange(minX, maxX);
         StaminaChallengeFeature.intRangePrimary = new IntRange(minZ, maxZ);
+        NebulaChatLogger.logText(
+            "Dojo Stamina",
+            "Arena middle " + bestCenter.getX() + "," + bestCenter.getY() + "," + bestCenter.getZ()
+                + ", feet at y " + StaminaChallengeFeature.count
+                + ", platform x " + minX + ".." + maxX
+                + ", z " + minZ + ".." + maxZ
+                + " (" + StaminaChallengeFeature.seenSet.size() + " blocks), player at "
+                + self.resolveLabelForDistance(player.getX()) + ","
+                + self.resolveLabelForDistance(player.getY()) + ","
+                + self.resolveLabelForDistance(player.getZ())
+        );
         return true;
     }
 

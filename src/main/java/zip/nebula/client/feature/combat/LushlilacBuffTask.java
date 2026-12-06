@@ -115,10 +115,11 @@ public final class LushlilacBuffTask extends SubTaskBase {
         }
         if (itemStack != null) {
             this.transitionDirection(Direction.RESTORE);
-        } else if (LushlilacEffectsParser.refreshFromTabList()) {
+        } else if (LushlilacEffectsParser.refreshFromTabList() || instant != null) {
             this.transitionDirection(Direction.SUPPLY);
         } else {
             this.transitionDirection(Direction.OPEN_EFFECTS);
+            NebulaChatLogger.valueWithDefaults("/effects", false, 2, null);
         }
     }
 

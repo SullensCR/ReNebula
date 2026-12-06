@@ -8,6 +8,7 @@ import java.util.Set;
 import kotlin.Pair;
 import kotlin.TuplesKt;
 import kotlin.Unit;
+import kotlin.collections.CollectionsKt;
 import kotlin.collections.MapsKt;
 import kotlin.jvm.functions.Function0;
 import kotlin.jvm.functions.Function1;
@@ -37,14 +38,18 @@ import zip.nebula.client.config.setting.SliderSetting;
 import zip.nebula.client.config.setting.StringListSetting;
 import zip.nebula.client.config.setting.TextSetting;
 import zip.nebula.client.config.setting.ToggleSetting;
+import zip.nebula.client.core.MacroBase;
+import zip.nebula.client.core.MacroLifecycleManager;
 import zip.nebula.client.feature.FeatureBase;
 import zip.nebula.client.feature.failsafes.detector.FailsafeDetector;
+import zip.nebula.client.feature.failsafes.reaction.FailsafeAlertsFeature;
 import zip.nebula.client.feature.mining.commissions.ForgeSetup;
 import zip.nebula.client.model.Role;
 import zip.nebula.client.module.misc.FailsafesModule;
 import zip.nebula.client.util.math.CooldownTimer;
 import zip.nebula.client.util.player.MinecraftAccessor;
 import zip.nebula.client.util.rotation.core.Rotation;
+import zip.nebula.client.util.text.NebulaChatLogger;
 
 public final class UpcomingStaffCheckFailsafeFeature implements FailsafeDetector, FeatureBase {
     public static final UpcomingStaffCheckFailsafeFeature INSTANCE = new UpcomingStaffCheckFailsafeFeature();
@@ -106,14 +111,20 @@ public final class UpcomingStaffCheckFailsafeFeature implements FailsafeDetector
         Rotation targetRot = new Rotation(yaw, pitch);
 
         double targetDistSqr = targetPos.distanceToSqr(Vec3.ZERO);
-        double playerDistSqr = player.position().distanceToSqr(Vec3.ZERO);
-        if (targetDistSqr < 0.01 && playerDistSqr > 4.0) {
-            if (this.getEnabled() && TIMEOUT_DURATION.hasElapsed(true)) {
-                Pair[] pairs = new Pair[]{
-                    TuplesKt.to("position", targetPos.toString()),
-                    TuplesKt.to("rotation", targetRot.toString())
-                };
-                FailsafeGeneralFeature.INSTANCE.triggerFailsafeAction(this, 50, MapsKt.mapOf(pairs));
+        boolean matchesRotation = relatives.containsAll(CollectionsKt.listOf(new Relative[]{Relative.X_ROT, Relative.Y_ROT}))
+            ? new Rotation(clientboundPlayerPositionPacket.change().yRot(), clientboundPlayerPositionPacket.change().xRot())
+                .computeDistance(new Rotation(0.0F, 0.0F)) < 7.0F
+            : targetRot.computeDistance(Rotation.COMPANION.getRotationSecondary()) < 1.0F;
+        if (targetDistSqr < 0.25 && matchesRotation) {
+            MacroBase activeMacro = MacroLifecycleManager.INSTANCE.getActiveMacro();
+            if (activeMacro != null
+                && this.getEnabled()
+                && !activeMacro.isPausedOrTravelling()
+                && TIMEOUT_DURATION.hasElapsed(true)) {
+                NebulaChatLogger.processTextSecondary(
+                    "&cPossible staff check incoming. &6&oDO NOT REACT YET UNLESS JUSTIFIED! &cWatch your screen and don't overreact later!"
+                );
+                FailsafeAlertsFeature.INSTANCE.setText("Possible staff check incoming. DO NOT REACT YET UNLESS JUSTIFIED!");
             }
             return true;
         }

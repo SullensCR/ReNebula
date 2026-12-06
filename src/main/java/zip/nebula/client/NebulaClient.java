@@ -31,6 +31,7 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.server.packs.resources.IoSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import zip.nebula.client.bootstrap.ClientBootstrap;
 import zip.nebula.client.command.CommandKeybindManager;
 import zip.nebula.client.command.NebulaCommandRegistry;
 import zip.nebula.client.config.ClientGeneralSettings;
@@ -95,6 +96,7 @@ import zip.nebula.client.skyblock.tab.TabListManager;
 import zip.nebula.client.skyblock.tab.TabListStateTracker;
 import zip.nebula.client.skyblock.wardrobe.LoadoutSwapperTask;
 import zip.nebula.client.skyblock.wardrobe.WardrobeSwapperTask;
+import zip.nebula.client.ui.ComposePlatformInit;
 import zip.nebula.client.ui.compose.runtime.ContainerOverlayRegistry;
 import zip.nebula.client.ui.hud.layout.HudLayoutRegistry;
 import zip.nebula.client.ui.hud.overlay.ScreenTitleManager;
@@ -162,7 +164,8 @@ public final class NebulaClient {
         if (!EARLY_LOADED.compareAndSet(false, true)) {
             return;
         }
-        LOGGER.info("OpenNebula {} ({}) starting early load...", VERSION, BRANCH);
+        String shortCommit = COMMIT_HASH != null && COMMIT_HASH.length() > 7 ? COMMIT_HASH.substring(0, 7) : COMMIT_HASH;
+        LOGGER.info("OpenNebula {} ({} @ {}) starting early load...", VERSION, BRANCH, shortCommit);
         try {
             File dir = this.getConfigDir();
             if (dir != null && !dir.exists()) {
@@ -171,6 +174,17 @@ public final class NebulaClient {
         } catch (Throwable t) {
             LOGGER.warn("Failed to create OpenNebula config directory during early load", t);
         }
+        try {
+            ComposePlatformInit.INSTANCE.drawPlatformInit();
+        } catch (Throwable t) {
+            LOGGER.warn("Failed to initialize Compose platform registries during early load", t);
+        }
+        try {
+            ClientBootstrap.updateState();
+        } catch (Throwable t) {
+            LOGGER.warn("Failed to initialize ClientBootstrap during early load", t);
+        }
+        ShutdownHookManager.INSTANCE.registerFinalHook(new NebulaClient.NativeInitCoroutine(null));
         IdentityService.INSTANCE.startPreloadTasks();
     }
 

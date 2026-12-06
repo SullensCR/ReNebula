@@ -47,6 +47,7 @@ import zip.nebula.client.core.ServerTickTracker;
 import zip.nebula.client.feature.FeatureBase;
 import zip.nebula.client.feature.combat.CombatMacroFeature;
 import zip.nebula.client.feature.failsafes.detector.FailsafeDetector;
+import zip.nebula.client.feature.failsafes.detector.FailsafeWarpDetector;
 import zip.nebula.client.feature.failsafes.detector.VelocityFailsafeFeature;
 import zip.nebula.client.feature.mining.commissions.ForgeSetup;
 import zip.nebula.client.model.Role;
@@ -133,8 +134,21 @@ public final class RotationFailsafeFeature implements FailsafeDetector, FeatureB
             Set flags) {
         lastExpectedRotation = rotation;
         pendingRotationCheck = TuplesKt.to(now, rotation);
-        boolean isMinor = currentDistance < 30.0F;
-        int heat = isMinor ? 50 : 100;
+        if (!FailsafeWarpDetector.INSTANCE.isCooldownTimer()) {
+            if (!FailsafeTeleportDetector.INSTANCE.checkSecondaryConcurrent(rotation, currentDistance)
+                && currentDistance > 20.0F) {
+                double scale = (double) RangesKt.coerceAtMost(currentDistance, 180.0F) / 180.0;
+                double pauseMs = (double) RangesKt.random(new IntRange(400, 700), Random.Default) * scale;
+                RotationController.INSTANCE.applyTimestamp(DurationKt.toDuration(pauseMs, DurationUnit.MILLISECONDS));
+            }
+            if (PathfindingEngine.INSTANCE.hasPathfindingEngine()) {
+                PathfindingEngine.INSTANCE.setPathfindingEngine(
+                    DurationKt.toDuration(RangesKt.random(new IntRange(600, 900), Random.Default), DurationUnit.MILLISECONDS)
+                );
+            }
+        }
+        boolean isMinor = currentDistance <= 60.0F;
+        int heat = isMinor ? 10 : 20;
         Pair[] pairs = new Pair[]{
             TuplesKt.to("distance", Double.valueOf(currentDistance)),
             TuplesKt.to("initialRotation", currentRotation),

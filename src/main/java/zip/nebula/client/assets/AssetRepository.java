@@ -7,11 +7,14 @@ import java.io.Closeable;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import kotlin.Pair;
 import kotlin.ResultKt;
 import kotlin.TuplesKt;
 import kotlin.Unit;
+import kotlin.collections.ArraysKt;
 import kotlin.coroutines.Continuation;
 import kotlin.coroutines.intrinsics.IntrinsicsKt;
 import kotlin.coroutines.jvm.internal.ContinuationImpl;
@@ -21,11 +24,14 @@ import kotlin.jvm.functions.Function1;
 import kotlin.jvm.functions.Function2;
 import kotlin.text.Charsets;
 import kotlin.text.Regex;
+import kotlinx.coroutines.CompletableDeferred;
 import kotlinx.coroutines.CoroutineScope;
 import kotlinx.coroutines.Deferred;
 import zip.nebula.client.core.NebulaRuntime;
 import zip.nebula.client.network.dto.feature.AssetGrant;
 import zip.nebula.client.ui.compose.facade.KotlinStdlib;
+import zip.nebula.client.util.kotlin.CoroutineUtils;
+import zip.nebula.client.util.kotlin.KotlinReflectBridge;
 import zip.nebula.client.util.kotlin.KotlinResultUtils;
 
 public final class AssetRepository {
@@ -213,8 +219,31 @@ public final class AssetRepository {
         return NebulaRuntime.formatTextSecondary(NebulaRuntime.resolveSHA(str.getBytes(Charsets.UTF_8)));
     }
 
+    @SuppressWarnings("unchecked")
     public final Deferred prefetchAssetsAsync(CoroutineScope scope, String... strs) {
-        return null;
+        List distinctNames = ArraysKt.distinct(strs);
+        List created = new ArrayList();
+        for (Object item : distinctNames) {
+            String name = (String) item;
+            CompletableDeferred deferred = KotlinReflectBridge.CompletableDeferredKt_CompletableDeferred$default(null, 1, null);
+            if (concurrentMap.putIfAbsent(name, deferred) == null) {
+                created.add(TuplesKt.to(name, deferred));
+            }
+        }
+        Deferred deferredJob = CoroutineUtils.async(scope, new AssetCacheStore.AssetPrefetchTask(strs, created, null));
+        deferredJob.invokeOnCompletion(cause -> {
+            if (cause != null) {
+                for (Object entryObj : created) {
+                    Pair pair = (Pair) entryObj;
+                    String assetName = (String) pair.component1();
+                    CompletableDeferred entryDeferred = (CompletableDeferred) pair.component2();
+                    entryDeferred.completeExceptionally((Throwable) cause);
+                    concurrentMap.remove(assetName, entryDeferred);
+                }
+            }
+            return Unit.INSTANCE;
+        });
+        return deferredJob;
     }
 
     public static final Unit resolveHttpTimeout(HttpTimeoutConfig httpTimeoutConfig) {
@@ -272,7 +301,54 @@ public final class AssetRepository {
     }
 
     public final Object fetchAssetRemote(String str, Continuation continuation) {
-        return null;
+        AssetRepository.FetchRemoteContinuation cont;
+        if (continuation instanceof AssetRepository.FetchRemoteContinuation existing
+            && (existing.count & Integer.MIN_VALUE) != 0) {
+            existing.count -= Integer.MIN_VALUE;
+            cont = existing;
+        } else {
+            cont = new AssetRepository.FetchRemoteContinuation(this, continuation);
+        }
+
+        Object result = cont.result;
+        Object coroutineSuspended = IntrinsicsKt.getCOROUTINE_SUSPENDED();
+        switch (cont.count) {
+            case 0:
+                ResultKt.throwOnFailure(result);
+                Object cached = str != null ? concurrentMap.get(str) : null;
+                if (cached instanceof CompletableDeferred deferred) {
+                    cont.state = str;
+                    cont.count = 1;
+                    Object awaited = deferred.await(cont);
+                    if (awaited == coroutineSuspended) {
+                        return coroutineSuspended;
+                    }
+                    if (awaited instanceof byte[]) {
+                        return awaited;
+                    }
+                }
+                cont.state = SpillingKt.nullOutSpilledVariable(str);
+                cont.count = 2;
+                return this.executeAsyncFallback(str, cont);
+            case 1:
+                String savedName = (String) cont.state;
+                try {
+                    ResultKt.throwOnFailure(result);
+                    if (result instanceof byte[]) {
+                        return result;
+                    }
+                } catch (Throwable ignored) {
+                    // Fall through to local/bundled asset resolution
+                }
+                cont.state = SpillingKt.nullOutSpilledVariable(savedName);
+                cont.count = 2;
+                return this.executeAsyncFallback(savedName, cont);
+            case 2:
+                ResultKt.throwOnFailure(result);
+                return result;
+            default:
+                throw new IllegalStateException("call to 'resume' before 'invoke' with coroutine");
+        }
     }
 
     public static Object invokeWithDefaults(
@@ -413,6 +489,25 @@ public final class AssetRepository {
             this.result = result2;
             this.count |= Integer.MIN_VALUE;
             return this.this$0.executeAsyncAlt(null, this);
+        }
+    }
+
+    public static final class FetchRemoteContinuation extends ContinuationImpl {
+        public Object state;
+        public Object result;
+        public final AssetRepository this$0;
+        public int count;
+
+        public FetchRemoteContinuation(AssetRepository this0, Continuation continuation) {
+            super(continuation);
+            this.this$0 = this0;
+        }
+
+        @Override
+        public final Object invokeSuspend(Object result2) {
+            this.result = result2;
+            this.count |= Integer.MIN_VALUE;
+            return this.this$0.fetchAssetRemote(null, this);
         }
     }
 

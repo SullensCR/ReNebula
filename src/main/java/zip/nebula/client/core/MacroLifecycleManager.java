@@ -19,6 +19,7 @@ import kotlin.time.DurationKt;
 import kotlin.time.DurationUnit;
 import kotlin.time.Instant;
 import zip.nebula.client.NebulaClient;
+import zip.nebula.client.api.MacroTravelTask;
 import zip.nebula.client.event.ClientEventBus;
 import zip.nebula.client.event.DungeonAndMacroEvents.MacroLifecycleEvent;
 import zip.nebula.client.feature.misc.general.HardRestartRequest;
@@ -29,6 +30,7 @@ import zip.nebula.client.network.packet.MacroControlPackets.MacroStartPacket;
 import zip.nebula.client.network.packet.MacroControlPackets.MacroTimeWarningPacket;
 import zip.nebula.client.network.packet.MacroControlPackets.RequestMacroTimeWarningPacket;
 import zip.nebula.client.network.ws.BackendConnectionManager;
+import zip.nebula.client.skyblock.area.AreaRequirement;
 import zip.nebula.client.ui.compose.facade.KotlinStdlib;
 import zip.nebula.client.util.kotlin.ComposeStateUtils;
 import zip.nebula.client.util.pathfinding.engine.MacroTravelSettings;
@@ -271,6 +273,7 @@ public final class MacroLifecycleManager {
         }
 
         activeMacro = null;
+        clientClass = null;
         primaryLastUpdateInstant = System.INSTANCE.now();
         macroBase.setPauseReason(null);
         if (mode != MacroLifecycleManager.Mode.START_FAILED) {
@@ -330,9 +333,44 @@ public final class MacroLifecycleManager {
         if (macroBase == null) {
             return;
         }
+        pair = null;
+        if (!macroBase.getParentModule().isAccessible()) {
+            String msg = "You don't have permission to use this macro.";
+            if (hardRestartRequest != null) {
+                logTarget(hardRestartRequest, macroBase, msg, msg);
+            } else {
+                NebulaChatLogger.processTextSecondary(macroBase.getMacroName(), msg);
+            }
+            return;
+        }
         if (activeMacro != null && !Objects.equals(activeMacro, macroBase)) {
             this.scheduleMacroTransition(activeMacro, MacroLifecycleManager.Mode.USER);
         }
+
+        AreaRequirement requirement = macroBase.getOverlayHud();
+        if (requirement != null && !Boolean.TRUE.equals(requirement.getPredicate().invoke())) {
+            if (hardRestartRequest != null && hardRestartRequest.isActive()) {
+                MacroTravelTask travelTask = macroBase.createReturnRoute();
+                if (travelTask != null) {
+                    clientClass = hardRestartRequest;
+                    this.processActiveMacro(macroBase, true);
+                    macroBase.returnBackAndContinue(
+                        travelTask,
+                        () -> resolveActiveMacro(macroBase, hardRestartRequest),
+                        err -> resolveFailedTo(macroBase, hardRestartRequest, (String) err)
+                    );
+                    return;
+                }
+            }
+            String areaMsg = "You must be in " + requirement.getDisplayName() + " to use this macro.";
+            if (hardRestartRequest != null) {
+                logTarget(hardRestartRequest, macroBase, areaMsg, areaMsg);
+            } else {
+                NebulaChatLogger.processTextSecondary(macroBase.getMacroName(), areaMsg);
+            }
+            return;
+        }
+
         if (!this.hasActiveMacro(macroBase)) {
             if (hardRestartRequest != null && hardRestartRequest.getHandlerCallback() != null) {
                 hardRestartRequest.getHandlerCallback().invoke("Failed to enable macro");

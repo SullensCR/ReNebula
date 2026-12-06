@@ -96,7 +96,7 @@ public final class VeinTargetSelector {
         List selected = matchingNeighbors.size() <= guaranteedBlocks
             ? matchingNeighbors
             : CollectionsKt.take(CollectionsKt.minus(matchingNeighbors, (Iterable) excludedPositions), guaranteedBlocks);
-        long expiresAt = System.currentTimeMillis() + 450L;
+        long expiresAt = System.currentTimeMillis() + 250L;
         for (Object item : selected) {
             BlockPos neighborPos = ((BlockPos) item).immutable();
             this.concurrentMap.put(neighborPos, new VeinTargetSelector.Pending(miningBlock, expiresAt));

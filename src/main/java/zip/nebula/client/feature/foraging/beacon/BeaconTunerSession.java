@@ -434,7 +434,7 @@ public final class BeaconTunerSession {
         if (channel.getHeardPitches().size() > 3) {
             channel.getHeardPitches().removeFirst();
         }
-        String heard = KotlinStringUtils.joinToString(candidatePitches, ", ", idx -> (CharSequence) BeaconTunerSolver.getItemsPrimary().get(((Number) idx).intValue()));
+        String heard = KotlinStringUtils.joinToString(channel.getHeardPitches(), ", ", idx -> (CharSequence) BeaconTunerSolver.getItemsPrimary().get(((Number) idx).intValue()));
         NebulaChatLogger.logText(
             "Beacon Tuner",
             channel.getDisplayName() + " reference played " + BeaconTunerSolver.getItemsPrimary().get(resolved)

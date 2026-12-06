@@ -43,6 +43,7 @@ import zip.nebula.client.util.pathfinding.engine.MacroTravelSettings;
 import zip.nebula.client.util.pathfinding.engine.PathfindingEngine;
 import zip.nebula.client.util.player.InputController;
 import zip.nebula.client.util.player.MinecraftAccessor;
+import zip.nebula.client.util.player.MovementController;
 import zip.nebula.client.util.rotation.core.RotationController;
 import zip.nebula.client.util.text.NebulaChatLogger;
 
@@ -509,7 +510,7 @@ public final class PeltHunterFeature extends SkyblockMacroBase implements Featur
 
     @Override
     public boolean onEnable() {
-        this.executePeltHunterNativeSafe();
+        this.resetTransientState();
         HotbarSlotStack.invokeWithDefaults(
             HotbarSlotStack.INSTANCE,
             this.getWeaponSlotIndex(),
@@ -530,18 +531,28 @@ public final class PeltHunterFeature extends SkyblockMacroBase implements Featur
 
     @Override
     public void onDisable() {
-        this.executePeltHunterNativeSafe();
+        this.resetTransientState();
         HotbarSlotStack.INSTANCE.resetState();
     }
 
     @Override
     public void onSchedulerBreakStart() {
-        this.executePeltHunterNativeSafe();
+        this.resetTransientState();
     }
 
     @Override
     public void resetTransientState() {
-        this.executePeltHunterNativeSafe();
+        macroState = MacroState.IDLE;
+        combatController.resetCountersAndGoal();
+        regionTracker.resetAll();
+        stateCoordinator.resetOnTransientReset();
+        FireVeilController.INSTANCE.stopIfRunning();
+        PathfindingEngine.INSTANCE.updatePathfindingEngineNow();
+        RotationController.INSTANCE.stopIfRunning();
+        MovementController.OverrideClientInput.INSTANCE.stopAllMovement();
+        lastTimestamp = 0L;
+        PeltWarpController.INSTANCE.updatePeltWarp();
+        primaryActive = false;
     }
 
     @Subscribe

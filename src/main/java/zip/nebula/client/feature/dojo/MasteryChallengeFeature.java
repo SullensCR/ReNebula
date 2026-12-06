@@ -390,13 +390,27 @@ public final class MasteryChallengeFeature implements FeatureBase {
         double advanceMs = this.getShootInAdvance().doubleValue();
         int selection = this.getTargetSelection();
         StatusColorTier color = target.getColor();
-        if (color == StatusColorTier.Red) {
-            return (double) target.getTimeLeft() <= advanceMs + (double) aimTime || selection >= 0;
+        if (selection == 0) {
+            if (color == StatusColorTier.Red) {
+                return (double) target.getTimeLeft() >= (double) (aimTime + 50L);
+            }
+            if (color == StatusColorTier.Yellow) {
+                return (double) target.getTimeLeft() < advanceMs + (double) aimTime
+                    && (double) target.getCount() > advanceMs + (double) aimTime;
+            }
+            return false;
         }
-        if (color == StatusColorTier.Yellow) {
-            return selection >= 1 || (double) target.getCount() <= advanceMs + (double) aimTime;
+        if (selection == 1) {
+            if (color == StatusColorTier.Red) {
+                return (double) target.getTimeLeft() >= (double) (aimTime + 50L);
+            }
+            if (color == StatusColorTier.Yellow) {
+                return true;
+            }
+            return (double) target.getTimeLeft() < advanceMs + (double) aimTime
+                && (double) target.getCount() > advanceMs + (double) aimTime;
         }
-        return selection >= 2 || (double) target.getCount() <= advanceMs + (double) aimTime;
+        return (long) target.getCount() > aimTime + 150L;
     }
 
     private Rotation computeRotation(MasteryTarget target) {

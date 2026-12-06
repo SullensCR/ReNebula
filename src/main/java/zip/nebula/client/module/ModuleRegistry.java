@@ -26,7 +26,6 @@ import zip.nebula.client.module.general.QolModule;
 import zip.nebula.client.module.general.VisualsModule;
 import zip.nebula.client.module.mining.AutoNucleusModule;
 import zip.nebula.client.module.mining.DwarvenCommissionsModule;
-import zip.nebula.client.module.mining.GlacialCaveModule;
 import zip.nebula.client.module.mining.GlaciteCommissionsModule;
 import zip.nebula.client.module.mining.MineshaftModule;
 import zip.nebula.client.module.mining.MiningModule;
@@ -69,7 +68,6 @@ public final class ModuleRegistry {
             MineshaftModule.INSTANCE,
             DwarvenCommissionsModule.INSTANCE,
             GlaciteCommissionsModule.INSTANCE,
-            GlacialCaveModule.INSTANCE,
             PowderModule.INSTANCE,
             AutoNucleusModule.INSTANCE,
             CombatModule.INSTANCE,
@@ -113,14 +111,14 @@ public final class ModuleRegistry {
     }
 
     public final void registerAllModules() {
-        for (Object item : REGISTERED_MODULES) {
+        for (Object item : CollectionsKt.reversed(REGISTERED_MODULES)) {
             if (!(item instanceof ModuleBase module)) {
                 continue;
             }
             try {
-                module.getConfigManager().saveConfig();
+                module.unregisterFeatures();
             } catch (Throwable t) {
-                NebulaClient.LOGGER.warn("Failed to save config for module {}", module.getModuleName(), t);
+                NebulaClient.LOGGER.warn("Failed to unregister features/save config for module {}", module.getModuleName(), t);
             }
         }
     }

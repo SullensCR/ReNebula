@@ -63,7 +63,7 @@ public final class TenacityArenaTracker {
             return false;
         }
         Set<Long> visited = floodFillPlatformBlocks(self, startX, floorY, startZ);
-        if (visited.size() < 25) {
+        if (visited.size() < 60) {
             NebulaChatLogger.logText("Dojo Tenacity", "Only " + visited.size() + " blocks under the player at " + pos + ", not an arena");
             self.applyLabelPrimary("no platform under the player");
             return false;

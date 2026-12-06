@@ -1,10 +1,30 @@
 package zip.nebula.client.network.http;
 
 import androidx.compose.runtime.internal.StabilityInferred;
+import io.ktor.client.HttpClient;
 import io.ktor.client.plugins.HttpTimeoutConfig;
+import io.ktor.client.plugins.HttpTimeoutKt;
+import io.ktor.client.request.HttpRequestBuilder;
+import io.ktor.client.request.HttpRequestKt;
+import io.ktor.client.request.forms.FormBuilder;
+import io.ktor.client.request.forms.FormDslKt;
+import io.ktor.client.request.forms.FormPart;
+import io.ktor.client.request.forms.MultiPartFormDataContent;
 import io.ktor.client.statement.HttpResponse;
+import io.ktor.client.statement.HttpStatement;
+import io.ktor.http.ContentType;
+import io.ktor.http.HeadersBuilder;
+import io.ktor.http.HttpMessagePropertiesKt;
+import io.ktor.http.HttpMethod;
+import io.ktor.http.HttpStatusCodeKt;
+import io.ktor.http.content.OutgoingContent;
+import io.ktor.util.reflect.TypeInfo;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import kotlin.ResultKt;
 import kotlin.Unit;
@@ -12,22 +32,61 @@ import kotlin.coroutines.Continuation;
 import kotlin.coroutines.intrinsics.IntrinsicsKt;
 import kotlin.coroutines.jvm.internal.ContinuationImpl;
 import kotlin.coroutines.jvm.internal.SuspendLambda;
+import kotlin.jvm.functions.Function1;
 import kotlin.jvm.functions.Function2;
+import kotlin.jvm.internal.Reflection;
 import kotlin.ranges.RangesKt;
+import kotlin.reflect.KClass;
+import kotlin.reflect.KType;
 import kotlin.text.StringsKt;
+import kotlin.time.DurationKt;
+import kotlin.time.DurationUnit;
 import kotlinx.coroutines.CoroutineScope;
 import kotlinx.coroutines.channels.Channel;
 import kotlinx.coroutines.channels.ChannelIterator;
+import kotlinx.serialization.json.JsonObject;
 import zip.nebula.client.NebulaClient;
 import zip.nebula.client.config.EventBinding;
 import zip.nebula.client.core.NebulaRuntime;
+import zip.nebula.client.ui.compose.facade.KotlinStdlib;
+import zip.nebula.client.ui.hud.overlay.NotificationSeverity;
+import zip.nebula.client.ui.hud.overlay.ToastNotificationManager;
 import zip.nebula.client.util.kotlin.CoroutineUtils;
+import zip.nebula.client.util.kotlin.KotlinReflectBridge;
 public final class WebhookRateLimitClient {
    public static final WebhookRateLimitClient INSTANCE = new WebhookRateLimitClient();
    public static final ConcurrentHashMap concurrentMap = new ConcurrentHashMap();
    public static final ConcurrentHashMap primaryConcurrentMap = new ConcurrentHashMap();
 
+   private static final long MIN_EVENT_COOLDOWN_MS = 1000L;
+   private static final int MAX_RATE_LIMIT_RETRIES = 3;
+
+   @SuppressWarnings("unchecked")
    public final void enqueueWebhookPayload(EventBinding eventBinding, Map map, boolean flag) {
+      if (eventBinding == null) {
+         return;
+      }
+      String url = eventBinding.getWebhookUrl();
+      if (url == null || StringsKt.isBlank(url)) {
+         return;
+      }
+
+      if (!flag) {
+         String dedupKey = eventBinding.getId() + ":" + eventBinding.getEventType();
+         long now = System.currentTimeMillis();
+         Long prev = (Long) primaryConcurrentMap.get(dedupKey);
+         if (prev != null && now - prev < MIN_EVENT_COOLDOWN_MS) {
+            return;
+         }
+         primaryConcurrentMap.put(dedupKey, now);
+      }
+
+      Channel channel = (Channel) concurrentMap.computeIfAbsent(url, ignored -> {
+         Channel created = KotlinReflectBridge.ChannelKt_Channel$default(64, null, null, 6, null);
+         this.startChannel(created);
+         return created;
+      });
+      KotlinReflectBridge.Channel_trySend_JP2dKIU(channel, new WebhookRateLimitClient.SendTask(eventBinding, map, flag));
    }
 
    public static void invokeWithDefaults(WebhookRateLimitClient webhookRateLimitClient, EventBinding eventBinding, Map map, boolean flag, int idx, Object obj) {
@@ -43,7 +102,180 @@ public final class WebhookRateLimitClient {
    }
 
    private final Object dispatchWebhookEntryAsync(WebhookRateLimitClient.SendTask sendTask, Continuation continuation) {
-      return null;
+      WebhookRateLimitClient.PrimarySuspendContinuation cont;
+      if (continuation instanceof WebhookRateLimitClient.PrimarySuspendContinuation existing
+          && (existing.primaryCount & Integer.MIN_VALUE) != 0) {
+         existing.primaryCount -= Integer.MIN_VALUE;
+         cont = existing;
+      } else {
+         cont = new WebhookRateLimitClient.PrimarySuspendContinuation(this, continuation);
+      }
+
+      Object result = cont.result;
+      Object coroutineSuspended = IntrinsicsKt.getCOROUTINE_SUSPENDED();
+      WebhookRateLimitClient.SendTask task;
+      String jsonBody;
+      byte[] attachment;
+      int attempt;
+
+      switch (cont.primaryCount) {
+         case 0:
+            ResultKt.throwOnFailure(result);
+            task = sendTask;
+            if (task == null || task.getBinding() == null || task.getBinding().getMessage() == null) {
+               return Unit.INSTANCE;
+            }
+            cont.payload = task;
+            cont.primaryCount = 1;
+            Object screenshotObj = this.drainWebhookQueueAsync(cont);
+            if (screenshotObj == coroutineSuspended) {
+               return coroutineSuspended;
+            }
+            attachment = screenshotObj instanceof byte[] bytes ? bytes : null;
+            JsonObject formatted = DiscordWebhookFormatter.resolveJsonObject(
+               task.getBinding().getMessage(),
+               task.getContext(),
+               attachment != null
+            );
+            if (!formatted.containsKey("content") && !formatted.containsKey("embeds")) {
+               if (task.isTest()) {
+                  ToastNotificationManager.showToastWithDefaults(
+                     ToastNotificationManager.INSTANCE,
+                     "Webhook",
+                     "Webhook message is empty",
+                     NotificationSeverity.WARNING,
+                     0L,
+                     null,
+                     24,
+                     null
+                  );
+               }
+               return Unit.INSTANCE;
+            }
+            jsonBody = formatted.toString();
+            attempt = 0;
+            break;
+         case 1:
+            task = (WebhookRateLimitClient.SendTask) cont.payload;
+            ResultKt.throwOnFailure(result);
+            attachment = result instanceof byte[] bytes ? bytes : null;
+            JsonObject formattedAfterSuspend = DiscordWebhookFormatter.resolveJsonObject(
+               task.getBinding().getMessage(),
+               task.getContext(),
+               attachment != null
+            );
+            if (!formattedAfterSuspend.containsKey("content") && !formattedAfterSuspend.containsKey("embeds")) {
+               if (task.isTest()) {
+                  ToastNotificationManager.showToastWithDefaults(
+                     ToastNotificationManager.INSTANCE,
+                     "Webhook",
+                     "Webhook message is empty",
+                     NotificationSeverity.WARNING,
+                     0L,
+                     null,
+                     24,
+                     null
+                  );
+               }
+               return Unit.INSTANCE;
+            }
+            jsonBody = formattedAfterSuspend.toString();
+            attempt = 0;
+            break;
+         case 2:
+            task = (WebhookRateLimitClient.SendTask) cont.payload;
+            jsonBody = (String) cont.primaryPayload;
+            attachment = (byte[]) cont.secondaryPayload;
+            attempt = cont.count;
+            ResultKt.throwOnFailure(result);
+            HttpResponse response = (HttpResponse) result;
+            int statusCode = response.getStatus().getValue();
+            if (HttpStatusCodeKt.isSuccess(response.getStatus())) {
+               if (task.isTest()) {
+                  ToastNotificationManager.showToastWithDefaults(
+                     ToastNotificationManager.INSTANCE,
+                     "Webhook",
+                     "Test webhook sent!",
+                     NotificationSeverity.SUCCESS,
+                     0L,
+                     null,
+                     24,
+                     null
+                  );
+               }
+               return Unit.INSTANCE;
+            }
+            if (statusCode == 429 && attempt + 1 < MAX_RATE_LIMIT_RETRIES) {
+               long retryAfterMs = this.getRetryAfter(response);
+               cont.payload = task;
+               cont.primaryPayload = jsonBody;
+               cont.secondaryPayload = attachment;
+               cont.count = attempt + 1;
+               cont.primaryCount = 3;
+               if (KotlinStdlib.delayDuration(DurationKt.toDuration(retryAfterMs, DurationUnit.MILLISECONDS), cont) == coroutineSuspended) {
+                  return coroutineSuspended;
+               }
+               attempt++;
+               break;
+            }
+            this.applyRateLimitBackoff(task, statusCode);
+            return Unit.INSTANCE;
+         case 3:
+            task = (WebhookRateLimitClient.SendTask) cont.payload;
+            jsonBody = (String) cont.primaryPayload;
+            attachment = (byte[]) cont.secondaryPayload;
+            attempt = cont.count;
+            ResultKt.throwOnFailure(result);
+            break;
+         default:
+            throw new IllegalStateException("call to 'resume' before 'invoke' with coroutine");
+      }
+
+      while (attempt < MAX_RATE_LIMIT_RETRIES) {
+         cont.payload = task;
+         cont.primaryPayload = jsonBody;
+         cont.secondaryPayload = attachment;
+         cont.count = attempt;
+         cont.primaryCount = 2;
+         Object respObj = this.resolveText(task.getBinding().getWebhookUrl(), jsonBody, attachment, cont);
+         if (respObj == coroutineSuspended) {
+            return coroutineSuspended;
+         }
+         HttpResponse response = (HttpResponse) respObj;
+         int statusCode = response.getStatus().getValue();
+         if (HttpStatusCodeKt.isSuccess(response.getStatus())) {
+            if (task.isTest()) {
+               ToastNotificationManager.showToastWithDefaults(
+                  ToastNotificationManager.INSTANCE,
+                  "Webhook",
+                  "Test webhook sent!",
+                  NotificationSeverity.SUCCESS,
+                  0L,
+                  null,
+                  24,
+                  null
+               );
+            }
+            return Unit.INSTANCE;
+         }
+         if (statusCode == 429 && attempt + 1 < MAX_RATE_LIMIT_RETRIES) {
+            long retryAfterMs = this.getRetryAfter(response);
+            cont.payload = task;
+            cont.primaryPayload = jsonBody;
+            cont.secondaryPayload = attachment;
+            cont.count = attempt + 1;
+            cont.primaryCount = 3;
+            if (KotlinStdlib.delayDuration(DurationKt.toDuration(retryAfterMs, DurationUnit.MILLISECONDS), cont) == coroutineSuspended) {
+               return coroutineSuspended;
+            }
+            attempt++;
+         } else {
+            this.applyRateLimitBackoff(task, statusCode);
+            return Unit.INSTANCE;
+         }
+      }
+
+      return Unit.INSTANCE;
    }
 
    private Object resolveText(String str, String str2, byte[] byteVals, Continuation continuation) {
@@ -53,11 +285,61 @@ public final class WebhookRateLimitClient {
    }
 
    private final Object postWebhookJsonAsync(String str, String str2, Continuation continuation) {
-      return null;
+      HttpClient client = NebulaRuntime.getHTTP_CLIENT();
+      HttpRequestBuilder req = new HttpRequestBuilder();
+      req.setMethod(HttpMethod.Post);
+      HttpRequestKt.url(req, str);
+      HttpMessagePropertiesKt.contentType(req, ContentType.Application.INSTANCE.getJson());
+      req.setBody(str2);
+      req.setBodyType(resolveTypeInfo(String.class));
+      HttpTimeoutKt.timeout(req, (Function1) config -> resolveHttpTimeoutConfig((HttpTimeoutConfig) config));
+      return new HttpStatement(req, client).execute(continuation);
    }
 
    private final Object postWebhookMultipartAsync(String str, String str2, byte[] byteVals, Continuation continuation) {
-      return null;
+      HttpClient client = NebulaRuntime.getHTTP_CLIENT();
+      HttpRequestBuilder req = new HttpRequestBuilder();
+      req.setMethod(HttpMethod.Post);
+      HttpRequestKt.url(req, str);
+
+      FormBuilder form = new FormBuilder();
+      HeadersBuilder jsonHeaders = new HeadersBuilder();
+      jsonHeaders.append("Content-Type", ContentType.Application.INSTANCE.getJson().toString());
+      form.append("payload_json", str2, jsonHeaders.build());
+
+      HeadersBuilder fileHeaders = new HeadersBuilder();
+      fileHeaders.append("Content-Type", "image/png");
+      fileHeaders.append("Content-Disposition", "filename=\"screenshot.png\"");
+      form.append("files[0]", byteVals, fileHeaders.build());
+
+      FormPart[] parts = (FormPart[]) ((Collection) form.build()).toArray(new FormPart[0]);
+      List multipartData = FormDslKt.formData((FormPart[]) Arrays.copyOf(parts, parts.length));
+
+      String boundary = UUID.randomUUID().toString();
+      MultiPartFormDataContent body = new MultiPartFormDataContent(
+         multipartData,
+         boundary,
+         ContentType.MultiPart.INSTANCE.getFormData().withParameter("boundary", boundary)
+      );
+      req.setBody(body);
+      if (body instanceof OutgoingContent) {
+         req.setBodyType(null);
+      } else {
+         req.setBodyType(resolveTypeInfo(MultiPartFormDataContent.class));
+      }
+      HttpTimeoutKt.timeout(req, (Function1) config -> resolveHttpTimeoutConfigPrimary((HttpTimeoutConfig) config));
+      return new HttpStatement(req, client).execute(continuation);
+   }
+
+   private static TypeInfo resolveTypeInfo(Class<?> clazz) {
+      KClass<?> kClass = Reflection.getOrCreateKotlinClass(clazz);
+      KType kType;
+      try {
+         kType = Reflection.typeOf(clazz);
+      } catch (Throwable ex) {
+         kType = null;
+      }
+      return new TypeInfo(kClass, false, kType);
    }
 
    private final Object drainWebhookQueueAsync(Continuation continuation) {
@@ -72,6 +354,20 @@ public final class WebhookRateLimitClient {
    }
 
    private final void applyRateLimitBackoff(WebhookRateLimitClient.SendTask sendTask, int idx) {
+      String bindingId = sendTask != null && sendTask.getBinding() != null ? sendTask.getBinding().getId() : "unknown";
+      NebulaClient.INSTANCE.getLOGGER().warn("Webhook '{}' failed with HTTP {}", bindingId, idx);
+      if (sendTask != null && sendTask.isTest()) {
+         ToastNotificationManager.showToastWithDefaults(
+            ToastNotificationManager.INSTANCE,
+            "Webhook",
+            "Webhook failed (HTTP " + idx + ")",
+            NotificationSeverity.ERROR,
+            0L,
+            null,
+            24,
+            null
+         );
+      }
    }
 
    private static final Unit resolveHttpTimeoutConfig(HttpTimeoutConfig httpTimeoutConfig) {

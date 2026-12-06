@@ -15,6 +15,7 @@ import kotlin.time.DurationKt;
 import kotlin.time.DurationUnit;
 import kotlinx.coroutines.CoroutineScope;
 import kotlinx.serialization.DeserializationStrategy;
+import kotlinx.serialization.json.Json;
 import kotlinx.serialization.SerializationStrategy;
 import kotlinx.serialization.UnknownFieldException;
 import kotlinx.serialization.descriptors.SerialDescriptor;
@@ -324,6 +325,15 @@ public final class MusicMediaSessionController {
 
     public static final class Holder {
         public final void onMediaStateChanged(String payload) {
+            if (payload == null) {
+                return;
+            }
+            Json json = NebulaRuntime.getJSON();
+            MusicHudFeature.MediaState decoded = (MusicHudFeature.MediaState) json.decodeFromString(
+                (DeserializationStrategy) MusicHudFeature.MediaState.COMPANION.getKSerializer(),
+                payload
+            );
+            MusicHudFeature.processShowMusicHudFeature(MusicHudFeature.INSTANCE, decoded);
         }
     }
 

@@ -139,7 +139,7 @@ public final class FigTreeSelectorHelper {
         BlockPos bestPos = null;
         for (int dx = 0; dx <= 1; dx++) {
             for (int dz = 0; dz <= 1; dz++) {
-                for (int y = minY - 6; y <= minY + 2; y++) {
+                for (int y = minY - 6; y <= minY + 3; y++) {
                     BlockPos candidate = new BlockPos(baseX + dx, y, baseZ + dz);
                     if (PlayerSpatialUtil.isStandableBlock(candidate)) {
                         if (bestPos == null || candidate.getY() < bestPos.getY()) {

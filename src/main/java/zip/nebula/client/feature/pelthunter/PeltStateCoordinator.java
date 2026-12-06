@@ -66,6 +66,15 @@ public final class PeltStateCoordinator {
         this.questAttemptCount = 0;
     }
 
+    public void resetOnTransientReset() {
+        this.questAttemptCount = 0;
+        this.readyToReturnOnIdle = false;
+    }
+
+    public void setReadyToReturnOnIdle(boolean ready) {
+        this.readyToReturnOnIdle = ready;
+    }
+
     public void tickMacro() {
         if (this.feature.isPaused()
             || MinecraftAccessor.getInstance().gui.screen() != null
@@ -138,7 +147,7 @@ public final class PeltStateCoordinator {
             return;
         }
 
-        this.regionTracker.refreshSidebarAndTabRegions(false);
+        this.regionTracker.refreshSidebarAndTabRegions(false, this.feature, this);
         if (tryTransitionToAttack()) {
             return;
         }
@@ -161,7 +170,7 @@ public final class PeltStateCoordinator {
         if (tryTransitionToAttack()) {
             return;
         }
-        this.regionTracker.refreshSidebarAndTabRegions(false);
+        this.regionTracker.refreshSidebarAndTabRegions(false, this.feature, this);
         if (!isMacroActiveInState(PeltHunterFeature.MacroState.TRAVEL_TO_TARGET)) {
             return;
         }
@@ -213,7 +222,7 @@ public final class PeltStateCoordinator {
             return;
         }
 
-        this.regionTracker.refreshSidebarAndTabRegions(true);
+        this.regionTracker.refreshSidebarAndTabRegions(true, this.feature, this);
         if (!isMacroActiveInState(PeltHunterFeature.MacroState.TRAVEL_TO_LOCATION)) {
             return;
         }
@@ -250,7 +259,7 @@ public final class PeltStateCoordinator {
 
         if (!animal.isAlive()) {
             if (animal.getRemovalReason() == RemovalReason.KILLED) {
-                this.regionTracker.refreshSidebarAndTabRegions(false);
+                this.regionTracker.refreshSidebarAndTabRegions(false, this.feature, this);
                 NebulaChatLogger.processTextPrimary(this.feature.getMacroName(), "Lost the entity!");
                 FireVeilController.INSTANCE.stopIfRunning();
                 transitionState(PeltHunterFeature.MacroState.GOING_BACK);
@@ -500,7 +509,7 @@ public final class PeltStateCoordinator {
             startNewAnimalHunt(message, rawText);
         }
         if (message.startsWith("[NPC] Trevor: You already have a mob spawned")) {
-            this.regionTracker.refreshSidebarAndTabRegions(PeltHunterFeature.macroState == PeltHunterFeature.MacroState.TRAVEL_TO_LOCATION);
+            this.regionTracker.refreshSidebarAndTabRegions(PeltHunterFeature.macroState == PeltHunterFeature.MacroState.TRAVEL_TO_LOCATION, this.feature, this);
             advanceToTargetOrLocation();
             return;
         }
@@ -569,7 +578,9 @@ public final class PeltStateCoordinator {
             warpToDesertOrFallback();
             return;
         }
-        advanceToTargetOrLocation();
+        if (!this.readyToReturnOnIdle) {
+            advanceToTargetOrLocation();
+        }
     }
 
     private void warpToDesertOrFallback() {
@@ -597,6 +608,10 @@ public final class PeltStateCoordinator {
     }
 
     private void waitForTrapperCooldown(String message) {
+        waitForTrapperCooldown(message, true);
+    }
+
+    public void waitForTrapperCooldown(String message, boolean logFailure) {
         try {
             int rawSeconds = Integer.parseInt(new Regex("[^0-9]").replace(message, ""));
             int subtract = PeltHunterFeature.macroState == PeltHunterFeature.MacroState.CALL_TRAPPER ? 2 : 0;
@@ -605,8 +620,10 @@ public final class PeltStateCoordinator {
             PeltHunterFeature.timeoutTimer.rewindByDuration(DurationKt.toDuration(adjustedSeconds, DurationUnit.SECONDS));
             NebulaChatLogger.logText(this.feature.getMacroName(), "Waiting for " + adjustedSeconds + " seconds");
         } catch (NumberFormatException ex) {
-            NebulaChatLogger.processTextPrimary(this.feature.getMacroName(), "Failed to parse time, I'll just wait 10 seconds...");
-            PeltHunterFeature.timeoutTimer.rewindByDuration(DurationKt.toDuration(10, DurationUnit.SECONDS));
+            if (logFailure) {
+                NebulaChatLogger.processTextPrimary(this.feature.getMacroName(), "Failed to parse time, I'll just wait 10 seconds...");
+                PeltHunterFeature.timeoutTimer.rewindByDuration(DurationKt.toDuration(10, DurationUnit.SECONDS));
+            }
         }
     }
 

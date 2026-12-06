@@ -481,12 +481,7 @@ public final class InvisibugShardFeature extends SkyblockMacroBase implements Fe
 
     @Override
     public boolean onEnable() {
-        if (!InvisibugShardController.ensureLassoEquipped(this)) {
-            return false;
-        }
-        currentTimeoutTimer.rewindByDuration(DurationKt.toDuration(0, DurationUnit.SECONDS));
-        approaching = MacroState.SEARCHING;
-        return true;
+        return InvisibugShardController.ensureLassoEquipped(this);
     }
 
     @Override

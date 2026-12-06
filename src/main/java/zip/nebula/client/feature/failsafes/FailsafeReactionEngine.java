@@ -54,8 +54,8 @@ public final class FailsafeReactionEngine {
 
     private static final float MIN_SIGNIFICANT_ROTATION_DEG = 7.0F;
     private static final double MAX_REACTION_POS_DRIFT = 4.0;
-    private static final int MAX_REACTION_EXTENSIONS = 2;
-    private static final long EXTENSION_COOLDOWN_MS = 500L;
+    private static final int MAX_REACTION_EXTENSIONS = 1;
+    private static final long EXTENSION_COOLDOWN_MS = 3117L;
     private static final int HOTBAR_SLOT_COUNT = 9;
     private static final short RPC_REACTION_OPCODE = 7;
     private static final byte RPC_STATUS_OK = 0;
@@ -254,12 +254,10 @@ public final class FailsafeReactionEngine {
         logRotationPacket(rotation, diff);
 
         float distance = currentRot.computeDistance(rotation);
-        if (distance < MIN_SIGNIFICANT_ROTATION_DEG) {
+        if (distance < MIN_SIGNIFICANT_ROTATION_DEG
+                || (rotation.getYaw() == 0.0F && rotation.getPitch() == 0.0F)
+                || vec.distanceTo(Vec3.ZERO) < 3.0) {
             logInsignificantRotation(rotation, vec, distance);
-            return false;
-        }
-        if (MinecraftAccessor.getPlayer() != null
-                && MinecraftAccessor.getPlayer().position().distanceTo(vec) > MAX_REACTION_POS_DRIFT) {
             return false;
         }
 
@@ -290,7 +288,8 @@ public final class FailsafeReactionEngine {
         FailsafeReactionPlayer.INSTANCE.setFactor(FailsafeReactionPlayer.INSTANCE.getFactor() - diff.getYaw());
         FailsafeReactionPlayer.INSTANCE.setSecondaryFactor(
                 FailsafeReactionPlayer.INSTANCE.getSecondaryFactor() - diff.getPitch());
-        FailsafeReactionPlayer.INSTANCE.getCooldownTimer().reset();
+        FailsafeReactionPlayer.INSTANCE.getCooldownTimer().shiftMarkForward(
+                DurationKt.toDuration(140, DurationUnit.MILLISECONDS));
     }
 
     private static void scheduleLookExtensionIfEligible(Rotation currentRot) {
