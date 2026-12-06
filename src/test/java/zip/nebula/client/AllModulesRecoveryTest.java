@@ -190,6 +190,12 @@ class AllModulesRecoveryTest {
         assertTrue(flightPlannerSrc.contains("hasImmediateAdjacentObstacle"), "FlightPathPlanner must use fast 6-neighbor clearance instead of 343-block scan in A* loop");
         assertTrue(flightPlannerSrc.contains("margin = 0.05;"), "FlightPathPlanner must fall back to tight clearance for blocked pest approaches");
 
+        String pestNavSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/farming/pest/PestVacuumNavigationHelper.java"));
+        assertTrue(pestNavSrc.contains("clearAllOverrides()"), "PestVacuumNavigationHelper.stopAndReset must release movement overrides");
+
+        String lifecycleSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/core/MacroLifecycleManager.java"));
+        assertTrue(lifecycleSrc.contains("clearAllOverrides()"), "MacroLifecycleManager.scheduleMacroTransition must clear movement overrides on macro stop");
+
         // Verify WindowInfoAdapter exposes real non-zero IntSize through Compose's WindowInfo contract
         zip.nebula.client.ui.compose.adapter.WindowInfoAdapter adapter = new zip.nebula.client.ui.compose.adapter.WindowInfoAdapter() {
             @Override public boolean isWindowFocused() { return true; }

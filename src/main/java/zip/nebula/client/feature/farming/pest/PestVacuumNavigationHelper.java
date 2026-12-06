@@ -35,6 +35,7 @@ import zip.nebula.client.util.pathfinding.engine.SpatialTargetFactory;
 import zip.nebula.client.util.pathfinding.search.PathPlan;
 import zip.nebula.client.util.player.InputController;
 import zip.nebula.client.util.player.MinecraftAccessor;
+import zip.nebula.client.util.player.MovementController;
 import zip.nebula.client.util.rotation.core.AimSettings;
 import zip.nebula.client.util.rotation.core.PositionAim;
 import zip.nebula.client.util.rotation.core.Rotation;
@@ -66,6 +67,7 @@ public final class PestVacuumNavigationHelper {
             InputController.INSTANCE.resetKey(MinecraftAccessor.getInstance().options.keyAttack);
             HotbarSlotStack.INSTANCE.applyText("pest-macro");
         }
+        MovementController.OverrideClientInput.INSTANCE.clearAllOverrides();
         clearControllerState(self);
     }
 

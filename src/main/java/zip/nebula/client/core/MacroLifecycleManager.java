@@ -34,6 +34,8 @@ import zip.nebula.client.skyblock.area.AreaRequirement;
 import zip.nebula.client.ui.compose.facade.KotlinStdlib;
 import zip.nebula.client.util.kotlin.ComposeStateUtils;
 import zip.nebula.client.util.pathfinding.engine.MacroTravelSettings;
+import zip.nebula.client.util.player.InputController;
+import zip.nebula.client.util.player.MovementController;
 import zip.nebula.client.util.text.NebulaChatLogger;
 
 public final class MacroLifecycleManager {
@@ -270,6 +272,14 @@ public final class MacroLifecycleManager {
             macroBase.onDisable();
         } catch (Throwable t) {
             NebulaClient.LOGGER.warn("Error disabling macro {}", macroBase.getMacroName(), t);
+        }
+
+        // Always release any latched virtual movement/key overrides so finishing a macro never freezes player input.
+        MovementController.OverrideClientInput.INSTANCE.clearAllOverrides();
+        try {
+            InputController.INSTANCE.releaseAllInputs();
+        } catch (Throwable t) {
+            NebulaClient.LOGGER.debug("Skipping virtual key release during macro disable", t);
         }
 
         activeMacro = null;

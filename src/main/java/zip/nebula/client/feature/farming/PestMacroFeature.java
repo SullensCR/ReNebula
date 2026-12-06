@@ -85,6 +85,7 @@ public final class PestMacroFeature extends SkyblockMacroBase implements Feature
     @Override
     public void onDisable() {
         PestVacuumController.INSTANCE.stopIfRunning();
+        this.stopNavigationAndInputs();
     }
 
     @Override
