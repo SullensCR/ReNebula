@@ -405,5 +405,30 @@ class AllModulesRecoveryTest {
         assertFalse(powderPickSrc.contains("list2 = (Collection) it.next()"), "PowderLockPicker slot-reuse cast must remain fixed");
         String terminalSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/dungeonsolvers/terminal/TerminalPuzzleSolver.java"));
         assertFalse(terminalSrc.contains("it = (Iterator) it2.next()"), "TerminalPuzzleSolver slot-reuse cast must remain fixed");
+
+        // Gemstone Infusion chat-synced cooldown tracking (Ghost Combat Macro fix)
+        var pickMgr = zip.nebula.client.feature.mining.core.PickaxeAbilityManager.INSTANCE;
+        pickMgr.resetGemstoneInfusionTracking();
+        long t0 = 1_000_000L;
+        assertTrue(pickMgr.isGemstoneInfusionReady(t0), "Should start ready");
+        pickMgr.recordGemstoneInfusionAttempt(t0);
+        assertFalse(pickMgr.isGemstoneInfusionReady(t0 + 500L), "Should debounce retries for 1.5s");
+        assertTrue(pickMgr.isGemstoneInfusionReady(t0 + 1600L), "Dropped click without chat must retry after 1.5s");
+
+        pickMgr.recordGemstoneInfusionAttempt(t0 + 2000L);
+        pickMgr.handleChatText("This ability is on cooldown for 18s.", t0 + 2100L, true);
+        assertFalse(pickMgr.isGemstoneInfusionReady(t0 + 15_000L), "Must respect remaining cooldown from chat");
+        pickMgr.handleChatText("Gemstone Infusion is now available!", t0 + 16_000L, true);
+        assertTrue(pickMgr.isGemstoneInfusionReady(t0 + 16_050L), "Must unlock immediately when 'is now available!' arrives");
+
+        pickMgr.handleChatText("You used your Gemstone Infusion Pickaxe Ability!", t0 + 16_100L, true);
+        assertFalse(pickMgr.isGemstoneInfusionReady(t0 + 136_100L), "Must not fire early at 120s (base cooldown is 140s)");
+        assertTrue(pickMgr.isGemstoneInfusionReady(t0 + 156_200L), "Must be ready after 140s base cooldown");
+
+        // Unrelated item cooldown while not holding Gauntlet or attempting must not lock Gemstone Infusion
+        pickMgr.resetGemstoneInfusionTracking();
+        pickMgr.handleChatText("This ability is on cooldown for 5s.", t0 + 200_000L, false);
+        assertTrue(pickMgr.isGemstoneInfusionReady(t0 + 200_100L), "Unrelated ability cooldown must not block Gemstone Infusion");
+        pickMgr.resetGemstoneInfusionTracking();
     }
 }

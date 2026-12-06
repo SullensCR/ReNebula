@@ -707,7 +707,7 @@ final class MeleeCombatStrategyTasks {
       }
 
       if (self.nestedState.isUseGemstoneGauntletAbility()
-         && CooldownTimer.hasElapsedWithDefaults(self.cooldownTimer, false, 1, null)
+         && zip.nebula.client.feature.mining.core.PickaxeAbilityManager.INSTANCE.isGemstoneInfusionReady()
          && Objects.equals(SkyBlockItemUtils.resolveText(MinecraftAccessor.getPlayer().getInventory().getSelectedItem()), "GEMSTONE_GAUNTLET")) {
          Iterable iterable = SkyBlockItemUtils.resolveItems(MinecraftAccessor.getPlayer().getInventory().getSelectedItem());
          boolean matched2;
@@ -720,7 +720,7 @@ final class MeleeCombatStrategyTasks {
             while (it.hasNext()) {
 
                Object obj = it.next();
-               String text = (String)obj;
+               String text = NebulaRuntime.parseTextSecondary((String)obj);
                if (text.contains("Gemstone Infusion")) {
                   matched2 = true;
                   break;
@@ -730,7 +730,7 @@ final class MeleeCombatStrategyTasks {
 
          if (matched2) {
             InputController.INSTANCE.rightClick();
-            self.cooldownTimer.reset();
+            zip.nebula.client.feature.mining.core.PickaxeAbilityManager.INSTANCE.recordGemstoneInfusionAttempt();
             return true;
          }
       }

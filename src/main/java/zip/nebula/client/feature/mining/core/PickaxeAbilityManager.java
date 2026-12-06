@@ -58,13 +58,20 @@ import zip.nebula.client.ui.compose.facade.KotlinStdlib;
 public final class PickaxeAbilityManager {
    public static final PickaxeAbilityManager INSTANCE = new PickaxeAbilityManager();
    public static final Regex MATCH_PATTERN = new Regex("You used your (?<name>.*) Pickaxe Ability!");
-   public static final Regex PRIMARY_MATCH_PATTERN = new Regex("Your Pickaxe ability is on cooldown for (?<remainingCooldown>\\d+s)\\.");
+   public static final Regex PRIMARY_MATCH_PATTERN = new Regex("Your Pickaxe ability is on cooldown for (?<remainingCooldown>(?:\\d+m\\s*)?\\d+s)\\.");
+   public static final Regex GENERIC_COOLDOWN_PATTERN = new Regex("This ability is on cooldown for (?<remainingCooldown>(?:\\d+m\\s*)?\\d+s)\\.");
    public static final Regex NAME_EXPIRED_PATTERN = new Regex("Your (?<name>.+) has expired!");
    public static final Regex NAME_ZAPATTERN = new Regex("(?<name>[a-zA-Z ]+) is now available!");
    public static final Regex SECONDARY_MATCH_PATTERN = new Regex(
       "You selected (?<ability>.*) as your Pickaxe Ability\\. This ability will apply to all of your pickaxes!"
    );
    public static final Regex ALTERNATE_MATCH_PATTERN = new Regex("^(?:\u29be )?Ability: (.+) RIGHT CLICK$");
+   private static final long GEMSTONE_INFUSION_BASE_COOLDOWN_MS = 140_000L;
+   private static final long GEMSTONE_INFUSION_RETRY_DELAY_MS = 1_500L;
+   private static final long GEMSTONE_INFUSION_COOLDOWN_BUFFER_MS = 1_000L;
+   private static final long GEMSTONE_INFUSION_ATTEMPT_WINDOW_MS = 2_500L;
+   public static volatile long gemstoneCooldownUntilMs = 0L;
+   public static volatile long lastGemstoneAttemptMs = 0L;
    public static Instant lastUpdateInstant = Instant.Companion.getDISTANT_PAST();
    public static Instant primaryLastUpdateInstant = Instant.Companion.getDISTANT_PAST();
    public static final Map lookupMap;
@@ -107,6 +114,29 @@ public final class PickaxeAbilityManager {
       nestedState = null;
       lastUpdateInstant = Instant.Companion.getDISTANT_PAST();
       primaryLastUpdateInstant = Instant.Companion.getDISTANT_PAST();
+      gemstoneCooldownUntilMs = 0L;
+      lastGemstoneAttemptMs = 0L;
+   }
+
+   public final boolean isGemstoneInfusionReady() {
+      return this.isGemstoneInfusionReady(java.lang.System.currentTimeMillis());
+   }
+
+   public final boolean isGemstoneInfusionReady(long nowMs) {
+      return nowMs >= gemstoneCooldownUntilMs && (nowMs - lastGemstoneAttemptMs) >= GEMSTONE_INFUSION_RETRY_DELAY_MS;
+   }
+
+   public final void recordGemstoneInfusionAttempt() {
+      this.recordGemstoneInfusionAttempt(java.lang.System.currentTimeMillis());
+   }
+
+   public final void recordGemstoneInfusionAttempt(long nowMs) {
+      lastGemstoneAttemptMs = nowMs;
+   }
+
+   public final void resetGemstoneInfusionTracking() {
+      gemstoneCooldownUntilMs = 0L;
+      lastGemstoneAttemptMs = 0L;
    }
 
    public static final Unit resolveTarget() {
@@ -314,12 +344,46 @@ public final class PickaxeAbilityManager {
    }
 
    private long parseTimestamp(String str) {
-      int idx = Integer.parseInt(StringsKt.dropLast(str, 1));
-      if (StringsKt.last(str) == 's') {
-         return DurationKt.toDuration(idx, DurationUnit.SECONDS);
+      long totalSeconds = parseCooldownSeconds(str);
+      if (totalSeconds >= 0L) {
+         return DurationKt.toDuration(totalSeconds, DurationUnit.SECONDS);
       } else {
          throw new IllegalStateException(("Invalid pattern for time " + str).toString());
       }
+   }
+
+   public static long parseCooldownSeconds(String str) {
+      if (str == null) {
+         return -1L;
+      }
+      String trimmed = str.trim();
+      long totalSeconds = 0L;
+      boolean matchedAny = false;
+      int idx = 0;
+      while (idx < trimmed.length()) {
+         while (idx < trimmed.length() && Character.isWhitespace(trimmed.charAt(idx))) {
+            idx++;
+         }
+         int numStart = idx;
+         while (idx < trimmed.length() && Character.isDigit(trimmed.charAt(idx))) {
+            idx++;
+         }
+         if (numStart == idx || idx >= trimmed.length()) {
+            return -1L;
+         }
+         long value = Long.parseLong(trimmed.substring(numStart, idx));
+         char unit = trimmed.charAt(idx++);
+         if (unit == 'm' || unit == 'M') {
+            totalSeconds += value * 60L;
+            matchedAny = true;
+         } else if (unit == 's' || unit == 'S') {
+            totalSeconds += value;
+            matchedAny = true;
+         } else {
+            return -1L;
+         }
+      }
+      return matchedAny ? totalSeconds : -1L;
    }
 
    public static final Unit resolveActionCallback(Function0 action) {
@@ -341,7 +405,7 @@ public final class PickaxeAbilityManager {
       Pair[] pairs = new Pair[]{
          TuplesKt.to(PickaxeAbilityManager.Mode.MiningSpeedBoost, KotlinStdlib.durationBox(DurationKt.toDuration(120, DurationUnit.SECONDS))),
          TuplesKt.to(PickaxeAbilityManager.Mode.Pickobulus, KotlinStdlib.durationBox(DurationKt.toDuration(110, DurationUnit.SECONDS))),
-         TuplesKt.to(PickaxeAbilityManager.Mode.GemstoneInfusion, KotlinStdlib.durationBox(DurationKt.toDuration(120, DurationUnit.SECONDS))),
+         TuplesKt.to(PickaxeAbilityManager.Mode.GemstoneInfusion, KotlinStdlib.durationBox(DurationKt.toDuration(140, DurationUnit.SECONDS))),
          TuplesKt.to(PickaxeAbilityManager.Mode.SheerForce, KotlinStdlib.durationBox(DurationKt.toDuration(120, DurationUnit.SECONDS))),
          TuplesKt.to(PickaxeAbilityManager.Mode.ManiacMiner, KotlinStdlib.durationBox(DurationKt.toDuration(120, DurationUnit.SECONDS))),
          TuplesKt.to(PickaxeAbilityManager.Mode.TunnelVision, KotlinStdlib.durationBox(DurationKt.toDuration(120, DurationUnit.SECONDS)))
@@ -353,60 +417,85 @@ public final class PickaxeAbilityManager {
    public final void onReceive(ChatEvent.Receive receive) {
       if (SkyBlockProfileTracker.INSTANCE.isSecondaryActive()) {
          String str = StringsKt.trim(NebulaRuntime.parseTextSecondary(receive.getMessage().getString())).toString();
-         MatchResult match = KotlinStringUtils.regexFind(MATCH_PATTERN, str);
-         if (match != null) {
-            lastUpdateInstant = System.INSTANCE.now();
-            PickaxeAbilityManager.Mode mode = PickaxeAbilityManager.Mode.Companion.resolveText(RegexExtensionsJDK8Kt.get(match.getGroups(), "name").getValue());
-            if (mode != null) {
-               nestedState = mode;
-               new PickaxeAbilityEvent.CountHolder(nestedState).postEvent();
-            }
-         } else {
-            match = KotlinStringUtils.regexFind(SECONDARY_MATCH_PATTERN, str);
-            if (match != null) {
-               nestedState = PickaxeAbilityManager.Mode.Companion.resolveText(RegexExtensionsJDK8Kt.get(match.getGroups(), "ability").getValue());
-            } else {
-               MatchResult match2 = KotlinStringUtils.regexFind(PRIMARY_MATCH_PATTERN, str);
-               if (match2 != null) {
-                  MatchResult match3 = match2;
-                  PickaxeAbilityManager.Mode state = INSTANCE.getState();
-                  if (state == null) {
-                     lastUpdateInstant = Instant.Companion.getDISTANT_FUTURE();
-                     return;
-                  }
+         LocalPlayer player = MinecraftAccessor.getPlayer();
+         boolean holdingGauntlet = player != null
+            && Objects.equals(SkyBlockItemUtils.resolveText(player.getInventory().getSelectedItem()), "GEMSTONE_GAUNTLET");
+         this.handleChatText(str, java.lang.System.currentTimeMillis(), holdingGauntlet);
+      }
+   }
 
-                  PickaxeAbilityManager.Mode mode2 = state;
-                  long val = INSTANCE.parseTimestamp(RegexExtensionsJDK8Kt.get(match3.getGroups(), "remainingCooldown").getValue());
-                  Duration duration = (Duration)lookupMap.get(mode2);
-                  if (duration != null) {
-                     long val2 = KotlinStdlib.durationUnbox(duration);
-                     lastUpdateInstant = KotlinReflectBridge.Instant_minus_LRDsOJo(System.INSTANCE.now(), KotlinStdlib.durationMinus(val2, val));
-                     new PickaxeAbilityEvent.CountHolderSecondary(mode2).postEvent();
-                     return;
+   public final void handleChatText(String str, long nowMs, boolean holdingGemstoneGauntlet) {
+      MatchResult match = KotlinStringUtils.regexFind(MATCH_PATTERN, str);
+      if (match != null) {
+         lastUpdateInstant = System.INSTANCE.now();
+         PickaxeAbilityManager.Mode mode = PickaxeAbilityManager.Mode.Companion.resolveText(RegexExtensionsJDK8Kt.get(match.getGroups(), "name").getValue());
+         if (mode != null) {
+            nestedState = mode;
+            if (mode == PickaxeAbilityManager.Mode.GemstoneInfusion) {
+               gemstoneCooldownUntilMs = nowMs + GEMSTONE_INFUSION_BASE_COOLDOWN_MS;
+            }
+            new PickaxeAbilityEvent.CountHolder(nestedState).postEvent();
+         }
+      } else {
+         match = KotlinStringUtils.regexFind(SECONDARY_MATCH_PATTERN, str);
+         if (match != null) {
+            nestedState = PickaxeAbilityManager.Mode.Companion.resolveText(RegexExtensionsJDK8Kt.get(match.getGroups(), "ability").getValue());
+         } else {
+            MatchResult pickaxeCooldownMatch = KotlinStringUtils.regexFind(PRIMARY_MATCH_PATTERN, str);
+            MatchResult genericCooldownMatch = pickaxeCooldownMatch == null
+               ? KotlinStringUtils.regexFind(GENERIC_COOLDOWN_PATTERN, str)
+               : null;
+            boolean recentGemstoneAttempt = (nowMs - lastGemstoneAttemptMs) <= GEMSTONE_INFUSION_ATTEMPT_WINDOW_MS;
+            if (pickaxeCooldownMatch != null || (genericCooldownMatch != null && (recentGemstoneAttempt || holdingGemstoneGauntlet))) {
+               MatchResult activeMatch = pickaxeCooldownMatch != null ? pickaxeCooldownMatch : genericCooldownMatch;
+               String remainingRaw = RegexExtensionsJDK8Kt.get(activeMatch.getGroups(), "remainingCooldown").getValue();
+               long remainingSec = parseCooldownSeconds(remainingRaw);
+               if (remainingSec >= 0L) {
+                  long remainingMs = remainingSec * 1000L;
+                  if (pickaxeCooldownMatch != null || recentGemstoneAttempt || holdingGemstoneGauntlet) {
+                     gemstoneCooldownUntilMs = nowMs + remainingMs + GEMSTONE_INFUSION_COOLDOWN_BUFFER_MS;
+                  }
+                  PickaxeAbilityManager.Mode state = INSTANCE.getState();
+                  if (state == null && (recentGemstoneAttempt || holdingGemstoneGauntlet)) {
+                     state = PickaxeAbilityManager.Mode.GemstoneInfusion;
+                     nestedState = state;
+                  }
+                  if (state != null) {
+                     Duration duration = (Duration)lookupMap.get(state);
+                     if (duration != null) {
+                        long val = DurationKt.toDuration(remainingSec, DurationUnit.SECONDS);
+                        long val2 = KotlinStdlib.durationUnbox(duration);
+                        lastUpdateInstant = KotlinReflectBridge.Instant_minus_LRDsOJo(System.INSTANCE.now(), KotlinStdlib.durationMinus(val2, val));
+                        new PickaxeAbilityEvent.CountHolderSecondary(state).postEvent();
+                        return;
+                     }
                   }
                }
+            }
 
-               match = KotlinStringUtils.regexFind(NAME_ZAPATTERN, str);
-               if (match != null) {
-                  PickaxeAbilityManager.Mode mode3 = PickaxeAbilityManager.Mode.Companion.resolveText(RegexExtensionsJDK8Kt.get(match.getGroups(), "name").getValue());
-                  if (mode3 != null) {
-                     PickaxeAbilityManager.Mode mode4 = mode3;
-                     if (Objects.equals(primaryLastUpdateInstant, Instant.Companion.getDISTANT_PAST())
-                        || KotlinStdlib.durationCompare(KotlinStdlib.instantMinus(System.INSTANCE.now(), primaryLastUpdateInstant), DurationKt.toDuration(10, DurationUnit.SECONDS))
-                           >= 0) {
-                        lastUpdateInstant = Instant.Companion.getDISTANT_PAST();
-                        new PickaxeAbilityEvent.CountHolderFallback(mode4).postEvent();
-                     }
+            match = KotlinStringUtils.regexFind(NAME_ZAPATTERN, str);
+            if (match != null) {
+               PickaxeAbilityManager.Mode mode3 = PickaxeAbilityManager.Mode.Companion.resolveText(RegexExtensionsJDK8Kt.get(match.getGroups(), "name").getValue());
+               if (mode3 != null) {
+                  if (mode3 == PickaxeAbilityManager.Mode.GemstoneInfusion) {
+                     gemstoneCooldownUntilMs = 0L;
+                     lastGemstoneAttemptMs = 0L;
+                     lastUpdateInstant = Instant.Companion.getDISTANT_PAST();
+                     new PickaxeAbilityEvent.CountHolderFallback(mode3).postEvent();
+                  } else if (Objects.equals(primaryLastUpdateInstant, Instant.Companion.getDISTANT_PAST())
+                     || KotlinStdlib.durationCompare(KotlinStdlib.instantMinus(System.INSTANCE.now(), primaryLastUpdateInstant), DurationKt.toDuration(10, DurationUnit.SECONDS))
+                        >= 0) {
+                     lastUpdateInstant = Instant.Companion.getDISTANT_PAST();
+                     new PickaxeAbilityEvent.CountHolderFallback(mode3).postEvent();
                   }
-               } else {
-                  match = KotlinStringUtils.regexFind(NAME_EXPIRED_PATTERN, str);
-                  if (match != null) {
-                     PickaxeAbilityManager.Mode mode5 = PickaxeAbilityManager.Mode.Companion
-                        .resolveText(RegexExtensionsJDK8Kt.get(match.getGroups(), "name").getValue());
-                     if (mode5 != null) {
-                        PickaxeAbilityManager.Mode mode6 = mode5;
-                        new PickaxeAbilityEvent.CountHolderPrimary(mode6).postEvent();
-                     }
+               }
+            } else {
+               match = KotlinStringUtils.regexFind(NAME_EXPIRED_PATTERN, str);
+               if (match != null) {
+                  PickaxeAbilityManager.Mode mode5 = PickaxeAbilityManager.Mode.Companion
+                     .resolveText(RegexExtensionsJDK8Kt.get(match.getGroups(), "name").getValue());
+                  if (mode5 != null) {
+                     new PickaxeAbilityEvent.CountHolderPrimary(mode5).postEvent();
                   }
                }
             }
