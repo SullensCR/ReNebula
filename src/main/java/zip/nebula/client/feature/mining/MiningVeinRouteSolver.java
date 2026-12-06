@@ -62,6 +62,7 @@ public final class MiningVeinRouteSolver {
                 continue;
             }
             List<?> ranked = blockTargetFilter.rankCandidates(candidates, rankingScorer);
+            int probedInRadius = 0;
             for (Object candidateObj : ranked) {
                 JobKt.ensureActive(continuation.getContext());
                 BlockPos targetPos = (BlockPos) candidateObj;
@@ -69,6 +70,9 @@ public final class MiningVeinRouteSolver {
                 BlockPos standPos = (BlockPos) standPositionResolver.invoke(targetPos, eyePos, brokenBlockTracker);
                 if (standPos != null) {
                     return TuplesKt.to(standPos, targetPos);
+                }
+                if (++probedInRadius >= 32) {
+                    break;
                 }
             }
         }

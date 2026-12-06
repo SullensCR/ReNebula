@@ -3,6 +3,7 @@ package zip.nebula.client.util.pathfinding.hyperlane.search;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -18,6 +19,7 @@ import zip.nebula.client.util.pathfinding.hyperlane.search.WalkSearchStructures.
 import zip.nebula.client.util.pathfinding.hyperlane.search.WalkSearchStructures.OpenMinHeap;
 import zip.nebula.client.util.pathfinding.hyperlane.search.WalkSearchStructures.WalkTuning;
 import zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBlockEntry;
+import zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneSurfaceEvaluator;
 import zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneWorldState;
 import zip.nebula.client.util.pathfinding.walk.ParkourJump;
 import zip.nebula.client.util.pathfinding.walk.WalkCosts;
@@ -53,7 +55,9 @@ public final class WalkGraphSearch {
         final OpenMinHeap openHeap = new OpenMinHeap(1024);
         final LongIntMap nodeByPos = new LongIntMap(2048);
         final List<ParkourJump> recordedJumps = new ArrayList<>();
+        final HashMap<Long, SurfaceInfo> surfaceCache = new HashMap<>(2048);
         final HyperlaneWorldState world;
+        final boolean allowParkourInSearch;
 
         SearchContext(
             SearchModels.WalkSearchRequest req,
@@ -68,6 +72,18 @@ public final class WalkGraphSearch {
             this.costs = costs;
             this.tuning = WalkTuning.fromWorld(world, costs);
             this.world = world;
+            int timeoutMs = req.budget() != null ? req.budget().getTimeoutMs() : 0;
+            this.allowParkourInSearch = this.tuning.parkourEnabled() && (timeoutMs == 0 || timeoutMs > 100);
+        }
+
+        SurfaceInfo querySurfaceCached(BlockPos pos) {
+            long key = pos.asLong();
+            if (this.surfaceCache.containsKey(key)) {
+                return this.surfaceCache.get(key);
+            }
+            SurfaceInfo info = this.world.querySurfaceAtBlock(pos);
+            this.surfaceCache.put(key, info);
+            return info;
         }
     }
 
@@ -168,7 +184,9 @@ public final class WalkGraphSearch {
             if ((ctx.arena.flags[curIdx] & (FLAG_LIQUID | FLAG_CLIMBABLE)) != 0) {
                 expandVerticalColumn(ctx, curIdx, curBlock, visitedDirect);
             }
-            if (ctx.tuning.parkourEnabled() && (ctx.arena.flags[curIdx] & (FLAG_LIQUID | FLAG_CLIMBABLE)) == 0) {
+            if (ctx.allowParkourInSearch
+                && visitedDirect.size() < 8
+                && (ctx.arena.flags[curIdx] & (FLAG_LIQUID | FLAG_CLIMBABLE)) == 0) {
                 expandParkourNeighbors(ctx, curIdx, curBlock, curFeet, visitedDirect);
             }
         }
@@ -181,7 +199,9 @@ public final class WalkGraphSearch {
         BlockPos curBlock,
         Vec3 curFeet
     ) {
-        List<NativePathfinderBridge.EdgeInfo> edges = ctx.world.getWalkGraphEdges(curBlock, ctx.costs);
+        List<NativePathfinderBridge.EdgeInfo> edges = HyperlaneSurfaceEvaluator.getWalkGraphEdgesCached(
+            ctx.world, curBlock, ctx.costs, ctx.surfaceCache
+        );
         Set<Long> visited = edges.isEmpty() ? Collections.emptySet() : new HashSet<>(edges.size() * 2);
         float curG = ctx.arena.gScore[curIdx];
 
@@ -198,7 +218,7 @@ public final class WalkGraphSearch {
                 continue;
             }
 
-            SurfaceInfo toSurf = ctx.world.querySurfaceAtBlock(toBlock);
+            SurfaceInfo toSurf = ctx.querySurfaceCached(toBlock);
             Vec3 toFeet = toSurf != null
                 ? toSurf.getFeet()
                 : new Vec3(toBlock.getX() + 0.5, curFeet.y + edge.getRise(), toBlock.getZ() + 0.5);
@@ -495,13 +515,13 @@ public final class WalkGraphSearch {
             double dy = target.y - feet.y;
             double diag = Math.min(dx, dz);
             double straight = Math.max(dx, dz) - diag;
-            double vert = dy > 0.6 ? dy * 0.85 : Math.abs(dy) * 0.25;
+            double vert = dy > 0.6 ? dy * 1.35 : Math.abs(dy) * 0.35;
             float h = (float) (diag * 1.41421356 + straight + vert);
             if (h < best) {
                 best = h;
             }
         }
-        return best == Float.MAX_VALUE ? 0.0F : best * 0.96F;
+        return best == Float.MAX_VALUE ? 0.0F : best * 1.45F;
     }
 
     private static int derivePointFlags(SurfaceInfo surf, HyperlaneWorldState world) {

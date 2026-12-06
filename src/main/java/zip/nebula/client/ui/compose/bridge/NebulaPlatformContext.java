@@ -36,6 +36,7 @@ import kotlinx.coroutines.CoroutineDispatcher;
 import kotlinx.coroutines.Dispatchers;
 import org.lwjgl.glfw.GLFW;
 import zip.nebula.client.ui.compose.adapter.InputModeManagerAdapter;
+import zip.nebula.client.ui.compose.adapter.WindowInfoAdapter;
 import zip.nebula.client.ui.render.world.RenderTargetHandles;
 import zip.nebula.client.util.kotlin.KotlinReflectBridge;
 
@@ -162,7 +163,7 @@ public final class NebulaPlatformContext implements PlatformContext {
    }
 
 
-   public final static class NebulaWindowInfo implements WindowInfo {
+   public final static class NebulaWindowInfo extends WindowInfoAdapter {
       public long getContainerDpSize_MYxV2XQ() {
          return KotlinReflectBridge.super_WindowInfo_getContainerDpSize_MYxV2XQ(this);
       }
@@ -172,12 +173,14 @@ public final class NebulaPlatformContext implements PlatformContext {
          return GLFW.glfwGetWindowAttrib(RenderTargetHandles.getWINDOW_HANDLE(), 131073) == 1;
       }
 
+      @Override
       public long getContainerSize_YbymL2g() {
          int width = RenderTargetHandles.getMAIN_RENDER_TARGET().width;
          int height = RenderTargetHandles.getMAIN_RENDER_TARGET().height;
          return ComposeUnits.intSize((long)width << 32 | (long)height & 4294967295L);
       }
 
+      @Override
       public int getKeyboardModifiers_k7X9c1A() {
          boolean isWindowInfo = this.isWindowInfo(341, 345);
          boolean isWindowInfo2 = this.isWindowInfo(340, 344);

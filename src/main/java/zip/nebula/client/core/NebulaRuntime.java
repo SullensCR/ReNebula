@@ -490,9 +490,6 @@ public final class NebulaRuntime {
     public static final Unit resolveBuilder(Builder builder) {
         builder.followRedirects(true);
         builder.pingInterval(Duration.ofSeconds(20L));
-        okhttp3.CertificatePinner.Builder builder2 = new okhttp3.CertificatePinner.Builder();
-        String[] strs = new String[] { CertificatePinner.Companion.pin(TRUSTED_CERTIFICATE) };
-        builder.certificatePinner(builder2.add("**.nebulaclient.net", strs).build());
         return Unit.INSTANCE;
     }
 

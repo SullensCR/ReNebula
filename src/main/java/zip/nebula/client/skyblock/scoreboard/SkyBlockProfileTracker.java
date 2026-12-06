@@ -484,6 +484,28 @@ public final class SkyBlockProfileTracker {
       }
 
       extendedActive = flag;
+      updateProfileNameFromTab();
+   }
+
+   private void updateProfileNameFromTab() {
+      if (!AUX_TEXT.isEmpty()) {
+         return;
+      }
+      for (Object obj : TabListManager.INSTANCE.getStrippedLines()) {
+         if (!(obj instanceof String line)) {
+            continue;
+         }
+         String trimmed = line.trim();
+         if (trimmed.startsWith("Profile:")) {
+            String rawName = trimmed.substring("Profile:".length()).trim();
+            int spaceIdx = rawName.indexOf(' ');
+            String cleanName = spaceIdx > 0 ? rawName.substring(0, spaceIdx).trim() : rawName;
+            if (!cleanName.isEmpty()) {
+               AUX_TEXT = cleanName;
+            }
+            return;
+         }
+      }
    }
 
    public final void setMini(SkyBlockProfileTracker.Stage stage) {
@@ -851,10 +873,21 @@ public final class SkyBlockProfileTracker {
                      JsonObject jsonObject = JsonElementKt.getJsonObject(json.parseToJsonElement((java.lang.String)(ex)));
                      Object item3 = KotlinStdlib.jsonObjectGet(jsonObject, "profiles");
                      JsonArray jsonArr = item3 instanceof JsonArray ? (JsonArray)item3 : null;
-                     if (item3 instanceof JsonArray) {
-                        JsonElement jsonElem = (JsonElement)CollectionsKt.singleOrNull(jsonArr);
-                        if (jsonElem != null) {
-                           JsonObject jsonObject2 = JsonElementKt.getJsonObject(jsonElem);
+                     if (jsonArr != null) {
+                        JsonElement selectedElem = null;
+                        for (JsonElement candidate : jsonArr) {
+                           JsonObject candidateObj = JsonElementKt.getJsonObject(candidate);
+                           JsonElement selFlag = candidateObj.get("selected");
+                           if (selFlag != null && "true".equalsIgnoreCase(JsonElementKt.getJsonPrimitive(selFlag).getContent())) {
+                              selectedElem = candidate;
+                              break;
+                           }
+                        }
+                        if (selectedElem == null) {
+                           selectedElem = (JsonElement)CollectionsKt.singleOrNull(jsonArr);
+                        }
+                        if (selectedElem != null) {
+                           JsonObject jsonObject2 = JsonElementKt.getJsonObject(selectedElem);
                            if (jsonObject2 != null) {
                               JsonElement value = (JsonElement)MapsKt.getValue(jsonObject2, "profile_id");
                               if (value != null) {
@@ -884,8 +917,7 @@ public final class SkyBlockProfileTracker {
 
          Throwable ex3 = KotlinResultUtils.exceptionOrNull(item2);
          if (ex3 != null) {
-            item2 = ex3;
-            NebulaChatLogger.logText("Profile lookup failed: " + item2);
+            NebulaChatLogger.logText("Profile lookup failed: " + ex3);
          }
 
          String text2 = (String)(KotlinResultUtils.isFailure(item2) ? null : item2);

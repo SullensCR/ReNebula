@@ -37,6 +37,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import zip.nebula.client.NebulaClient;
 import zip.nebula.client.core.NebulaRuntime;
 import zip.nebula.client.skyblock.scoreboard.SkyBlockProfileTracker;
+import zip.nebula.client.skyblock.tab.TabListManager;
 import zip.nebula.client.ui.compose.facade.KotlinStdlib;
 import zip.nebula.client.util.entity.MobHeadTextureUtil;
 import zip.nebula.client.util.player.MinecraftAccessor;
@@ -103,8 +104,34 @@ public final class FairySoulFoundStore {
         return (HashMap<String, Map<String, Set<Integer>>>) STORE_MAP_LAZY.getValue();
     }
 
+    public String resolveProfileIdentifier() {
+        String profileId = SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT();
+        if (profileId != null && !profileId.isEmpty()) {
+            return profileId;
+        }
+        String profileName = SkyBlockProfileTracker.INSTANCE.getAUX_TEXT();
+        if (profileName != null && !profileName.isEmpty()) {
+            return profileName;
+        }
+        for (Object obj : TabListManager.INSTANCE.getStrippedLines()) {
+            if (!(obj instanceof String line)) {
+                continue;
+            }
+            String trimmed = line.trim();
+            if (trimmed.startsWith("Profile:")) {
+                String rawName = trimmed.substring("Profile:".length()).trim();
+                int spaceIdx = rawName.indexOf(' ');
+                String cleanName = spaceIdx > 0 ? rawName.substring(0, spaceIdx).trim() : rawName;
+                if (!cleanName.isEmpty()) {
+                    return cleanName;
+                }
+            }
+        }
+        return SkyBlockProfileTracker.INSTANCE.isSecondaryActive() ? "default" : "";
+    }
+
     public boolean isStoreReady() {
-        return !SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT().isEmpty();
+        return !this.resolveProfileIdentifier().isEmpty();
     }
 
     public Map<String, Set<Integer>> getEntries() {
@@ -145,7 +172,7 @@ public final class FairySoulFoundStore {
     private String currentProfileKey() {
         return MinecraftAccessor.getInstance().getUser().getProfileId()
             + "/"
-            + SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT();
+            + this.resolveProfileIdentifier();
     }
 
     private static HashMapSerializer<String, Map<String, Set<Integer>>> createStoreSerializer() {

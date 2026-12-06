@@ -111,4 +111,42 @@ class AllModulesRecoveryTest {
         assertTrue(clientSrc.contains("ComposePlatformInit.INSTANCE.drawPlatformInit()"));
         assertTrue(clientSrc.contains("ClientBootstrap.updateState()"));
     }
+
+    @Test
+    void liveBugRegressionGuardsHold() throws IOException {
+        String runtimeSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/core/NebulaRuntime.java"));
+        assertFalse(runtimeSrc.contains("builder.certificatePinner("), "Stale certificate pinner must be removed");
+
+        String platformSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/ui/compose/bridge/NebulaPlatformContext.java"));
+        assertTrue(platformSrc.contains("class NebulaWindowInfo extends WindowInfoAdapter"), "NebulaWindowInfo must extend WindowInfoAdapter so Compose popups receive containerSize");
+
+        String profileSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/skyblock/scoreboard/SkyBlockProfileTracker.java"));
+        assertFalse(profileSrc.contains("item2 = ex3;"), "ProfilesTask must not overwrite Result with Throwable");
+        assertTrue(profileSrc.contains("updateProfileNameFromTab()"), "SkyBlockProfileTracker must parse Profile from TAB");
+
+        String fairySrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/qol/fairysoul/FairySoulFoundStore.java"));
+        assertTrue(fairySrc.contains("resolveProfileIdentifier()"), "FairySoulFoundStore must fall back to TAB/profile name");
+
+        String walkSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/search/WalkGraphSearch.java"));
+        assertTrue(walkSrc.contains("getWalkGraphEdgesCached"), "WalkGraphSearch must use per-search cached surfaces");
+        assertTrue(walkSrc.contains("visitedDirect.size() < 8"), "WalkGraphSearch must gate parkour expansion to edges");
+
+        // Verify WindowInfoAdapter exposes real non-zero IntSize through Compose's WindowInfo contract
+        zip.nebula.client.ui.compose.adapter.WindowInfoAdapter adapter = new zip.nebula.client.ui.compose.adapter.WindowInfoAdapter() {
+            @Override public boolean isWindowFocused() { return true; }
+            @Override public long getContainerSize_YbymL2g() { return ((long) 1920 << 32) | 1080L; }
+            @Override public int getKeyboardModifiers_k7X9c1A() { return 0; }
+        };
+        androidx.compose.ui.window.PopupPositionProvider dropdown = new zip.nebula.client.ui.widget.input.NebulaDropdownMenu.DropdownPopupPositionProvider(0L, 4);
+        long pos = ((zip.nebula.client.ui.compose.adapter.PopupPositionProviderAdapter) dropdown).calculatePosition_llwVHH4(
+            new androidx.compose.ui.unit.IntRect(1200, 600, 1400, 640),
+            adapter.getContainerSize_YbymL2g(),
+            androidx.compose.ui.unit.LayoutDirection.Ltr,
+            ((long) 200 << 32) | 120L
+        );
+        int px = (int) (pos >> 32);
+        int py = (int) (pos & 0xFFFFFFFFL);
+        assertEquals(1200, px, "Dropdown X must anchor to widget left, not clamp to top-left");
+        assertEquals(640, py, "Dropdown Y must anchor below widget bottom, not clamp to top-left");
+    }
 }

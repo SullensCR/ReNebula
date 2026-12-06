@@ -46,12 +46,14 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.TouchBoundsExpansion
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphIntrinsics
 import androidx.compose.ui.text.Placeholder
@@ -656,4 +658,18 @@ abstract class PathMeasureAdapter : PathMeasure {
 
     override fun getPosition(distance: Float): Offset = Offset(getPosition_tuRUvjQ(distance))
     override fun getTangent(distance: Float): Offset = Offset(getTangent_tuRUvjQ(distance))
+}
+
+abstract class WindowInfoAdapter : WindowInfo {
+    abstract fun getContainerSize_YbymL2g(): Long
+    abstract fun getKeyboardModifiers_k7X9c1A(): Int
+
+    override val containerSize: IntSize
+        get() {
+            val packed = getContainerSize_YbymL2g()
+            return IntSize((packed ushr 32).toInt(), (packed and 0xFFFFFFFFL).toInt())
+        }
+
+    override val keyboardModifiers: PointerKeyboardModifiers
+        get() = ValueClassBox.boxInt(PointerKeyboardModifiers::class.java, getKeyboardModifiers_k7X9c1A())
 }

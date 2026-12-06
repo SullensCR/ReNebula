@@ -2,6 +2,7 @@ package zip.nebula.client.util.pathfinding.hyperlane.world;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
@@ -301,11 +302,20 @@ public final class HyperlaneSurfaceEvaluator {
         BlockPos pos,
         WalkCosts costs
     ) {
+        return getWalkGraphEdgesCached(world, pos, costs, null);
+    }
+
+    public static List<NativePathfinderBridge.EdgeInfo> getWalkGraphEdgesCached(
+        HyperlaneWorldState world,
+        BlockPos pos,
+        WalkCosts costs,
+        Map<Long, SurfaceInfo> surfaceCache
+    ) {
         List<NativePathfinderBridge.EdgeInfo> edges = new ArrayList<>(8);
         if (pos == null) {
             return edges;
         }
-        SurfaceInfo from = resolveOriginSurface(world, pos);
+        SurfaceInfo from = resolveOriginSurface(world, pos, surfaceCache);
         if (from == null) {
             return edges;
         }
@@ -322,7 +332,7 @@ public final class HyperlaneSurfaceEvaluator {
                 if (dx == 0 && dz == 0) {
                     continue;
                 }
-                SurfaceInfo neighbor = findBestNeighborSurface(world, from, sx + dx, sy, sz + dz, dx, dz, maxJump, maxStep);
+                SurfaceInfo neighbor = findBestNeighborSurface(world, from, sx + dx, sy, sz + dz, dx, dz, maxJump, maxStep, surfaceCache);
                 if (neighbor != null) {
                     float rise = (float) (neighbor.getTop() - fromTop);
                     int kind = classifyWalkEdgeKind(from, neighbor, rise, maxStep);
@@ -333,9 +343,32 @@ public final class HyperlaneSurfaceEvaluator {
         return edges;
     }
 
-    private static SurfaceInfo resolveOriginSurface(HyperlaneWorldState world, BlockPos pos) {
-        SurfaceInfo from = querySurfaceAtBlock(world, pos.getX(), pos.getY(), pos.getZ());
-        return from != null ? from : querySurfaceAtBlock(world, pos.getX(), pos.getY() - 1, pos.getZ());
+    private static SurfaceInfo querySurfaceCached(
+        HyperlaneWorldState world,
+        int x,
+        int y,
+        int z,
+        Map<Long, SurfaceInfo> surfaceCache
+    ) {
+        if (surfaceCache == null) {
+            return querySurfaceAtBlock(world, x, y, z);
+        }
+        long key = BlockPos.asLong(x, y, z);
+        if (surfaceCache.containsKey(key)) {
+            return surfaceCache.get(key);
+        }
+        SurfaceInfo info = querySurfaceAtBlock(world, x, y, z);
+        surfaceCache.put(key, info);
+        return info;
+    }
+
+    private static SurfaceInfo resolveOriginSurface(
+        HyperlaneWorldState world,
+        BlockPos pos,
+        Map<Long, SurfaceInfo> surfaceCache
+    ) {
+        SurfaceInfo from = querySurfaceCached(world, pos.getX(), pos.getY(), pos.getZ(), surfaceCache);
+        return from != null ? from : querySurfaceCached(world, pos.getX(), pos.getY() - 1, pos.getZ(), surfaceCache);
     }
 
     private static SurfaceInfo findBestNeighborSurface(
@@ -347,14 +380,15 @@ public final class HyperlaneSurfaceEvaluator {
         int dx,
         int dz,
         float maxJump,
-        float maxStep
+        float maxStep,
+        Map<Long, SurfaceInfo> surfaceCache
     ) {
         if (!world.isChunkLoaded(nx >> 4, nz >> 4)) {
             return null;
         }
         double fromTop = from.getTop();
         for (int ty = sy + 2; ty >= sy - 6; ty--) {
-            SurfaceInfo cand = querySurfaceAtBlock(world, nx, ty, nz);
+            SurfaceInfo cand = querySurfaceCached(world, nx, ty, nz, surfaceCache);
             if (cand == null || cand.getTop() - fromTop > maxJump + 0.0625) {
                 continue;
             }
