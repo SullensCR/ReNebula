@@ -224,11 +224,11 @@ public final class ParkourSimulator {
         HyperlaneWorldState world
     ) {
         int steps = Math.max(Math.abs(totalDx), Math.abs(totalDz));
-        int floorY = (int) Math.floor(fromY);
+        int supportY = fromBlock.getY();
         for (int s = 1; s < steps; s++) {
             int cx = fromBlock.getX() + (int) Math.round((double) (totalDx * s) / steps);
             int cz = fromBlock.getZ() + (int) Math.round((double) (totalDz * s) / steps);
-            SurfaceInfo mid = world.querySurfaceAtBlock(cx, floorY, cz);
+            SurfaceInfo mid = world.querySurfaceAtBlock(cx, supportY, cz);
             if (mid == null || mid.getTop() < fromY - 0.65) {
                 return true;
             }
@@ -237,7 +237,7 @@ public final class ParkourSimulator {
                 return true;
             }
         }
-        SurfaceInfo adj = world.querySurfaceAtBlock(firstX, floorY, firstZ);
+        SurfaceInfo adj = world.querySurfaceAtBlock(firstX, supportY, firstZ);
         return adj == null || adj.getTop() < fromY - 0.65;
     }
 

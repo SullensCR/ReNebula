@@ -130,6 +130,14 @@ class AllModulesRecoveryTest {
         String walkSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/search/WalkGraphSearch.java"));
         assertTrue(walkSrc.contains("getWalkGraphEdgesCached"), "WalkGraphSearch must use per-search cached surfaces");
         assertTrue(walkSrc.contains("visitedDirect.size() < 8"), "WalkGraphSearch must gate parkour expansion to edges");
+        assertTrue(walkSrc.contains("Pass 1: fast walk-only A*"), "WalkGraphSearch must run walk-only pass before parkour fallback");
+
+        String parkourSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/search/ParkourSimulator.java"));
+        assertTrue(parkourSrc.contains("int supportY = fromBlock.getY();"), "ParkourSimulator.hasGapBetween must probe support block Y, not feet air Y");
+        assertFalse(parkourSrc.contains("int floorY = (int) Math.floor(fromY);"), "ParkourSimulator must not probe air block Y as floor");
+
+        String surfSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/world/HyperlaneSurfaceEvaluator.java"));
+        assertTrue(surfSrc.contains("FLAG_FULL_TOP"), "HyperlaneSurfaceEvaluator must include O(1) full-block standing fast-path");
 
         // Verify WindowInfoAdapter exposes real non-zero IntSize through Compose's WindowInfo contract
         zip.nebula.client.ui.compose.adapter.WindowInfoAdapter adapter = new zip.nebula.client.ui.compose.adapter.WindowInfoAdapter() {

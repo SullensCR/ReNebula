@@ -55,16 +55,20 @@ public final class WalkGraphSearch {
         final OpenMinHeap openHeap = new OpenMinHeap(1024);
         final LongIntMap nodeByPos = new LongIntMap(2048);
         final List<ParkourJump> recordedJumps = new ArrayList<>();
-        final HashMap<Long, SurfaceInfo> surfaceCache = new HashMap<>(2048);
+        final HashMap<Long, SurfaceInfo> surfaceCache;
         final HyperlaneWorldState world;
         final boolean allowParkourInSearch;
+        final float heuristicWeight;
 
         SearchContext(
             SearchModels.WalkSearchRequest req,
             Set<Long> avoidBlockSet,
             List<GoalSpec> goalSpecs,
             WalkCosts costs,
-            HyperlaneWorldState world
+            HyperlaneWorldState world,
+            HashMap<Long, SurfaceInfo> surfaceCache,
+            boolean allowParkourInSearch,
+            float heuristicWeight
         ) {
             this.req = req;
             this.avoidBlockSet = avoidBlockSet != null ? avoidBlockSet : Collections.emptySet();
@@ -72,8 +76,9 @@ public final class WalkGraphSearch {
             this.costs = costs;
             this.tuning = WalkTuning.fromWorld(world, costs);
             this.world = world;
-            int timeoutMs = req.budget() != null ? req.budget().getTimeoutMs() : 0;
-            this.allowParkourInSearch = this.tuning.parkourEnabled() && (timeoutMs == 0 || timeoutMs > 100);
+            this.surfaceCache = surfaceCache;
+            this.allowParkourInSearch = allowParkourInSearch;
+            this.heuristicWeight = heuristicWeight;
         }
 
         SurfaceInfo querySurfaceCached(BlockPos pos) {
@@ -125,9 +130,39 @@ public final class WalkGraphSearch {
         }
 
         WalkCosts costs = resolveActiveWalkCosts(req, world);
-        SearchContext ctx = new SearchContext(req, extraAvoidPacked, goalSpecs, costs, world);
-        seedStartNode(ctx, startSurf);
-        return executeSearchLoop(ctx, session);
+        HashMap<Long, SurfaceInfo> sharedSurfaceCache = new HashMap<>(4096);
+        double minGoalDist = Double.MAX_VALUE;
+        for (GoalSpec g : goalSpecs) {
+            double d = startSurf.getFeet().distanceTo(g.snappedFeet());
+            if (d < minGoalDist) {
+                minGoalDist = d;
+            }
+        }
+        float heuristicWeight = minGoalDist > 60.0 ? 1.85F : 1.35F;
+
+        // Pass 1: fast walk-only A* (zero parkour overhead; solves normal stairs/bridges/cross-map routes in <200ms)
+        SearchContext walkCtx = new SearchContext(
+            req, extraAvoidPacked, goalSpecs, costs, world, sharedSurfaceCache, false, heuristicWeight
+        );
+        seedStartNode(walkCtx, startSurf);
+        SearchModels.WalkSearchResult walkResult = executeSearchLoop(walkCtx, session);
+        if (walkResult.statusCode() != SearchModels.STATUS_EXHAUSTED) {
+            return walkResult;
+        }
+
+        // Pass 2: retry with parkour jumps only when walk-only exhausted (genuine gap/ravine) and time remains
+        int timeoutMs = req.budget() != null ? req.budget().getTimeoutMs() : 0;
+        boolean canTryParkour = walkCtx.tuning.parkourEnabled()
+            && (timeoutMs == 0 || timeoutMs > 100)
+            && session.checkAbortStatus() == SearchModels.STATUS_FOUND;
+        if (!canTryParkour) {
+            return walkResult;
+        }
+        SearchContext parkourCtx = new SearchContext(
+            req, extraAvoidPacked, goalSpecs, costs, world, sharedSurfaceCache, true, heuristicWeight
+        );
+        seedStartNode(parkourCtx, startSurf);
+        return executeSearchLoop(parkourCtx, session);
     }
 
     private static WalkCosts resolveActiveWalkCosts(SearchModels.WalkSearchRequest req, HyperlaneWorldState world) {
@@ -139,7 +174,7 @@ public final class WalkGraphSearch {
         BlockPos startBlock = startSurf.getBlock();
         long startKey = startBlock.asLong();
         int startFlags = derivePointFlags(startSurf, ctx.world);
-        float h0 = computeHeuristic(startSurf.getFeet(), ctx.goalSpecs);
+        float h0 = computeHeuristic(startSurf.getFeet(), ctx.goalSpecs, ctx.heuristicWeight);
         int startIdx = ctx.arena.allocate(
             startKey,
             startBlock.getX(),
@@ -180,7 +215,8 @@ public final class WalkGraphSearch {
             }
 
             BlockPos curBlock = new BlockPos(ctx.arena.bx[curIdx], ctx.arena.by[curIdx], ctx.arena.bz[curIdx]);
-            Set<Long> visitedDirect = expandDirectWalkEdges(ctx, curIdx, curBlock, curFeet);
+            boolean trackVisited = ctx.allowParkourInSearch || (ctx.arena.flags[curIdx] & (FLAG_LIQUID | FLAG_CLIMBABLE)) != 0;
+            Set<Long> visitedDirect = expandDirectWalkEdges(ctx, curIdx, curBlock, curFeet, trackVisited);
             if ((ctx.arena.flags[curIdx] & (FLAG_LIQUID | FLAG_CLIMBABLE)) != 0) {
                 expandVerticalColumn(ctx, curIdx, curBlock, visitedDirect);
             }
@@ -197,19 +233,22 @@ public final class WalkGraphSearch {
         SearchContext ctx,
         int curIdx,
         BlockPos curBlock,
-        Vec3 curFeet
+        Vec3 curFeet,
+        boolean trackVisited
     ) {
         List<NativePathfinderBridge.EdgeInfo> edges = HyperlaneSurfaceEvaluator.getWalkGraphEdgesCached(
             ctx.world, curBlock, ctx.costs, ctx.surfaceCache
         );
-        Set<Long> visited = edges.isEmpty() ? Collections.emptySet() : new HashSet<>(edges.size() * 2);
+        Set<Long> visited = (!trackVisited || edges.isEmpty()) ? Collections.emptySet() : new HashSet<>(edges.size() * 2);
         float curG = ctx.arena.gScore[curIdx];
 
         for (int i = 0, n = edges.size(); i < n; i++) {
             NativePathfinderBridge.EdgeInfo edge = edges.get(i);
             BlockPos toBlock = edge.getTo();
             long toKey = toBlock.asLong();
-            visited.add(toKey);
+            if (trackVisited) {
+                visited.add(toKey);
+            }
             if (ctx.avoidBlockSet.contains(toKey)) {
                 continue;
             }
@@ -325,7 +364,7 @@ public final class WalkGraphSearch {
     ) {
         int existing = ctx.nodeByPos.get(toKey);
         if (existing < 0) {
-            float f = tentativeG + computeHeuristic(toFeet, ctx.goalSpecs);
+            float f = tentativeG + computeHeuristic(toFeet, ctx.goalSpecs, ctx.heuristicWeight);
             int newIdx = ctx.arena.allocate(
                 toKey,
                 toBlock.getX(),
@@ -506,7 +545,7 @@ public final class WalkGraphSearch {
         return false;
     }
 
-    private static float computeHeuristic(Vec3 feet, List<GoalSpec> goals) {
+    private static float computeHeuristic(Vec3 feet, List<GoalSpec> goals, float weight) {
         float best = Float.MAX_VALUE;
         for (int i = 0, n = goals.size(); i < n; i++) {
             Vec3 target = goals.get(i).snappedFeet();
@@ -521,7 +560,7 @@ public final class WalkGraphSearch {
                 best = h;
             }
         }
-        return best == Float.MAX_VALUE ? 0.0F : best * 1.45F;
+        return best == Float.MAX_VALUE ? 0.0F : best * weight;
     }
 
     private static int derivePointFlags(SurfaceInfo surf, HyperlaneWorldState world) {

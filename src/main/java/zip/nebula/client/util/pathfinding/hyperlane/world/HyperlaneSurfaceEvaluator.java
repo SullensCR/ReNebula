@@ -81,17 +81,26 @@ public final class HyperlaneSurfaceEvaluator {
             return null;
         }
 
-        Vec3 resolvedFeet = findClearStandingFeet(world, x, top, z, STANDING_HEIGHT);
-        if (resolvedFeet == null) {
-            resolvedFeet = findClearStandingFeet(world, x, top, z, SNEAK_HEIGHT);
-            if (resolvedFeet == null) {
-                return null;
-            }
-            flags |= SURF_SNEAK_ONLY;
-        }
-
         HyperlaneBlockEntry atFeet = world.getBlockEntryAt(x, feetBlockY, z);
         HyperlaneBlockEntry atHead = world.getBlockEntryAt(x, feetBlockY + 1, z);
+        Vec3 resolvedFeet;
+        if ((base.flags & HyperlaneBlockEntry.FLAG_FULL_TOP) != 0
+            && !base.isFenceOrWall()
+            && Math.abs(top - (y + 1.0)) < EPS
+            && atFeet.collisionBoxes.isEmpty()
+            && atHead.collisionBoxes.isEmpty()) {
+            resolvedFeet = new Vec3(x + 0.5, (double) ((float) top), z + 0.5);
+        } else {
+            resolvedFeet = findClearStandingFeet(world, x, top, z, STANDING_HEIGHT);
+            if (resolvedFeet == null) {
+                resolvedFeet = findClearStandingFeet(world, x, top, z, SNEAK_HEIGHT);
+                if (resolvedFeet == null) {
+                    return null;
+                }
+                flags |= SURF_SNEAK_ONLY;
+            }
+        }
+
         flags |= collectEnvironmentFlags(base, atFeet, atHead);
         return new SurfaceInfo(new BlockPos(x, y, z), (double) ((float) top), flags, resolvedFeet);
     }
@@ -425,8 +434,10 @@ public final class HyperlaneSurfaceEvaluator {
         double reqHeight = allowSneak ? SNEAK_HEIGHT : STANDING_HEIGHT;
         double ceilingTop = highTop + reqHeight - EPS;
 
+        boolean sameHeight = Math.abs(to.getTop() - from.getTop()) < EPS;
         double fromCheckBase = from.getTop() + EPS;
-        if (ceilingTop > fromCheckBase
+        if (!sameHeight
+            && ceilingTop > fromCheckBase
             && !world.isPassableBody(
                 from.getFeet().x,
                 fromCheckBase,
@@ -437,7 +448,8 @@ public final class HyperlaneSurfaceEvaluator {
             return false;
         }
         double toCheckBase = to.getTop() + EPS;
-        if (ceilingTop > toCheckBase
+        if (!sameHeight
+            && ceilingTop > toCheckBase
             && !world.isPassableBody(
                 to.getFeet().x,
                 toCheckBase,

@@ -180,12 +180,12 @@ public final class HyperlaneWorldState {
         if (worldBox == null) {
             return false;
         }
-        int minX = Mth.floor(worldBox.minX - 0.5);
-        int maxX = Mth.floor(worldBox.maxX + 0.5);
+        int minX = Mth.floor(worldBox.minX - 1.0E-4);
+        int maxX = Mth.floor(worldBox.maxX + 1.0E-4);
         int minY = Mth.floor(worldBox.minY - 0.55);
         int maxY = Mth.floor(worldBox.maxY + 0.05);
-        int minZ = Mth.floor(worldBox.minZ - 0.5);
-        int maxZ = Mth.floor(worldBox.maxZ + 0.5);
+        int minZ = Mth.floor(worldBox.minZ - 1.0E-4);
+        int maxZ = Mth.floor(worldBox.maxZ + 1.0E-4);
 
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
