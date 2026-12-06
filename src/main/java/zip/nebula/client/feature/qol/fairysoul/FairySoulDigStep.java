@@ -123,27 +123,21 @@ public final class FairySoulDigStep extends FairySoulStep {
                throw new NoSuchElementException();
             }
 
-            Object obj = it.next();
-            if (!it.hasNext()) {
-               iterable2 = (Iterable)obj;
-            } else {
-               BlockPos pos6 = (BlockPos)obj;
-               double value = pos6.distToCenterSqr(player.position());
+            BlockPos bestDigBlock = (BlockPos) it.next();
+            if (it.hasNext()) {
+               double value = bestDigBlock.distToCenterSqr(player.position());
 
                do {
-                  Object item3 = it.next();
-                  BlockPos pos7 = (BlockPos)item3;
+                  BlockPos pos7 = (BlockPos) it.next();
                   double value2 = pos7.distToCenterSqr(player.position());
                   if (Double.compare(value, value2) > 0) {
-                     obj = item3;
+                     bestDigBlock = pos7;
                      value = value2;
                   }
                } while (it.hasNext());
-
-               iterable2 = (Iterable)obj;
             }
 
-            pos5 = (BlockPos)iterable2;
+            pos5 = bestDigBlock;
          }
 
          BlockPos pos8 = pos5;

@@ -152,6 +152,19 @@ class AllModulesRecoveryTest {
         String mapCacheIoSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/world/HyperlaneMapCacheIo.java"));
         assertTrue(mapCacheIoSrc.contains("CODEC_DEFLATE"), "HyperlaneMapCacheIo must support DEFLATE-compressed HLW3 sections");
 
+        String aimSamplerSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/rotation/human/AimPointSampler.java"));
+        assertFalse(aimSamplerSrc.contains("sequence = (Sequence)"), "AimPointSampler must not cast Vec3 to Sequence on slot reuse");
+
+        String weirdosSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/dungeonsolvers/puzzle/ThreeWeirdosSolverFeature.java"));
+        assertFalse(weirdosSrc.contains("component = (Component) obj"), "ThreeWeirdosSolverFeature must not cast ArmorStand to Component");
+        assertFalse(weirdosSrc.contains("component = (Component) item"), "ThreeWeirdosSolverFeature must not cast BlockPos to Component");
+
+        String partyScanSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/dungeonutils/map/DungeonPartyScanner.java"));
+        assertFalse(partyScanSrc.contains("list3 = (List) item4"), "DungeonPartyScanner must not cast AbstractClientPlayer to List");
+
+        String fairyDigSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/qol/fairysoul/FairySoulDigStep.java"));
+        assertFalse(fairyDigSrc.contains("iterable2 = (Iterable)obj"), "FairySoulDigStep must not cast BlockPos to Iterable");
+
         // Verify WindowInfoAdapter exposes real non-zero IntSize through Compose's WindowInfo contract
         zip.nebula.client.ui.compose.adapter.WindowInfoAdapter adapter = new zip.nebula.client.ui.compose.adapter.WindowInfoAdapter() {
             @Override public boolean isWindowFocused() { return true; }

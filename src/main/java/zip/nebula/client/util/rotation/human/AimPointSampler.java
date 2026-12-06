@@ -135,35 +135,32 @@ public final class AimPointSampler {
       })));
       Iterator it = sequence3.iterator();
 
-      sequence = null;
+      Vec3 vec4 = null;
       while (it.hasNext()) {
-            Object obj = it.next();
-            Vec3 vec3 = (Vec3)obj;
-            if (!hasClearAimConeDefault(vec, bounds, vec3, doubleVal, entity, null, null, 96, null)) {
-               continue;
-            }
-
-            sequence = (Sequence)obj;
-            break;
+         Vec3 vec3 = (Vec3) it.next();
+         if (!hasClearAimConeDefault(vec, bounds, vec3, doubleVal, entity, null, null, 96, null)) {
+            continue;
          }
 
-      Vec3 vec4 = (Vec3)sequence;
+         vec4 = vec3;
+         break;
+      }
+
       if (vec4 == null && entity != null && callback != null) {
          it = sequence3.iterator();
 
-         sequence = null;
+         Vec3 fallbackVec = null;
          while (it.hasNext()) {
-               Object item = it.next();
-               Vec3 vec5 = (Vec3)item;
-               if (!hasClearAimConeDefault(vec, bounds, vec5, doubleVal, entity, callback, null, 64, null)) {
-                  continue;
-               }
-
-               sequence = (Sequence)item;
-               break;
+            Vec3 vec5 = (Vec3) it.next();
+            if (!hasClearAimConeDefault(vec, bounds, vec5, doubleVal, entity, callback, null, 64, null)) {
+               continue;
             }
 
-         return (Vec3)sequence;
+            fallbackVec = vec5;
+            break;
+         }
+
+         return fallbackVec;
       } else {
          return vec4;
       }

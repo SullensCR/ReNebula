@@ -197,17 +197,15 @@ public final class DungeonPartyScanner {
                             if (list3 != null) {
                                 Iterable iterable4 = list3;
                                 Iterator it3 = iterable4.iterator();
-                                list3 = null;
+                                AbstractClientPlayer abstractClientPlayer5 = null;
                                 while (it3.hasNext()) {
-                                    Object item4 = it3.next();
-                                    AbstractClientPlayer abstractClientPlayer4 = (AbstractClientPlayer) item4;
+                                    AbstractClientPlayer abstractClientPlayer4 = (AbstractClientPlayer) it3.next();
                                     if (Objects.equals(abstractClientPlayer4.getGameProfile().name(), key)) {
-                                        list3 = (List) item4;
+                                        abstractClientPlayer5 = abstractClientPlayer4;
                                         break;
                                     }
                                 }
-                                AbstractClientPlayer abstractClientPlayer5 = (AbstractClientPlayer) list3;
-                                if ((AbstractClientPlayer) list3 != null) {
+                                if (abstractClientPlayer5 != null) {
                                     AbstractClientPlayer abstractClientPlayer6 = abstractClientPlayer5;
                                     value.updateEnabled(DungeonMapCoordinateMapper.INSTANCE.resolveAmountSecondary(abstractClientPlayer6.getX()), DungeonMapCoordinateMapper.INSTANCE.resolveAmount(abstractClientPlayer6.getZ()), abstractClientPlayer6.getYRot(), DungeonMapHudFeature.INSTANCE.getMovementSmoothing().intValue(), true);
                                     continue;

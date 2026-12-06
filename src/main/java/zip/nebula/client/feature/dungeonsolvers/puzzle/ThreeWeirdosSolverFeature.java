@@ -345,52 +345,42 @@ Regex[] regexs = new Regex[] { new Regex("The reward is not in my chest!"), new 
         sequence = SequencesKt.filter(sequence, ThreeWeirdosSolverFeature.ActiveArmorStandFilter.INSTANCE);
         Iterator it = sequence.iterator();
         Component component;
-        while (true) {
-            if (!it.hasNext()) {
-                component = null;
-                break;
-            }
-            Object obj;
-            label49: {
-                obj = it.next();
-                ArmorStand armorStand = (ArmorStand) obj;
-                component = armorStand.getCustomName();
-                if (component != null) {
-                    String text = component.getString();
-                    if (text != null) {
-                        String text2 = NebulaRuntime.parseTextSecondary(text);
-                        if (text2 != null) {
-                            flag = text2.contains(str);
-                            break label49;
-                        }
+        ArmorStand armorStand2 = null;
+        while (it.hasNext()) {
+            ArmorStand armorStand = (ArmorStand) it.next();
+            boolean matched = false;
+            Component customName = armorStand.getCustomName();
+            if (customName != null) {
+                String text = customName.getString();
+                if (text != null) {
+                    String text2 = NebulaRuntime.parseTextSecondary(text);
+                    if (text2 != null) {
+                        matched = text2.contains(str);
                     }
                 }
-                flag = false;
             }
-            if (flag) {
-                component = (Component) obj;
+            if (matched) {
+                armorStand2 = armorStand;
                 break;
             }
         }
-        ArmorStand armorStand2 = (ArmorStand) component;
-        if ((ArmorStand) component == null) {
+        if (armorStand2 == null) {
             return null;
         } else {
             ArmorStand armorStand3 = armorStand2;
             BlockPos pos = BlockPos.containing(armorStand3.getX(), 69.0, armorStand3.getZ());
             sequence = SequencesKt.map(ArraysKt.asSequence(directionArray), ((kotlin.jvm.functions.Function1) (_a0) -> ((BlockPos) (pos)).relative(((Direction) _a0))));
             it = sequence.iterator();
-            component = null;
+            BlockPos matchedChest = null;
             while (it.hasNext()) {
-                    Object item = it.next();
-                    BlockPos pos2 = (BlockPos) item;
-                    if (!Objects.equals(WorldUtils.getLoadedBlockState(pos2).getBlock(), Blocks.CHEST)) {
-                        continue;
-                    }
-                    component = (Component) item;
-                    break;
+                BlockPos pos2 = (BlockPos) it.next();
+                if (!Objects.equals(WorldUtils.getLoadedBlockState(pos2).getBlock(), Blocks.CHEST)) {
+                    continue;
                 }
-            return (BlockPos) component;
+                matchedChest = pos2;
+                break;
+            }
+            return matchedChest;
         }
     }
 
