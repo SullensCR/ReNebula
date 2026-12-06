@@ -168,6 +168,11 @@ public final class PestVacuumTrackerHelper {
             self.logPestMacro(settings, "Not in the garden!");
             return;
         }
+        syncTabListPests();
+        if (!settings.isPathOnly() && PestVacuumController.alternateCount <= 0) {
+            self.logPestMacro(settings, "No pests found in Garden.");
+            return;
+        }
         String travelBlocker = PestMacroFeature.INSTANCE.getTravelConfig().getText();
         if (travelBlocker != null) {
             self.logPestMacro(settings, travelBlocker);

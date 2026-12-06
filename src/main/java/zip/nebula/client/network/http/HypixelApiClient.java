@@ -34,7 +34,7 @@ public final class HypixelApiClient {
                 ResultKt.throwOnFailure(result);
                 relativePath = StringsKt.removePrefix(StringsKt.removePrefix(str, "https://api.hypixel.net/"), "/");
                 HttpClient httpClient = NebulaRuntime.getHTTP_CLIENT();
-                String targetUrl = "https://api.nebulaclient.net/hypixel/" + relativePath;
+                String targetUrl = "https://api.hypixel.net/" + relativePath;
                 HttpRequestBuilder requestBuilder = buildGetRequest(targetUrl);
                 HttpStatement statement = new HttpStatement(requestBuilder, httpClient);
                 cont.state = SpillingKt.nullOutSpilledVariable(str);

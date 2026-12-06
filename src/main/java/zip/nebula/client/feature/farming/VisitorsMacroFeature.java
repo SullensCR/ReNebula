@@ -24,6 +24,7 @@ import zip.nebula.client.core.MacroLifecycleManager;
 import zip.nebula.client.core.SkyblockMacroBase;
 import zip.nebula.client.event.ClientLifecycleEvents.ClientTickEvent;
 import zip.nebula.client.feature.FeatureBase;
+import zip.nebula.client.feature.farming.visitor.VisitorMenuScannerHelper;
 import zip.nebula.client.feature.farming.visitor.VisitorsHudView;
 import zip.nebula.client.feature.routes.engine.WarpRoute;
 import zip.nebula.client.module.farming.VisitorsModule;
@@ -229,6 +230,9 @@ public final class VisitorsMacroFeature extends SkyblockMacroBase implements Fea
     @Override
     public boolean onEnable() {
         this.resetTransientState();
+        VisitorMenuScannerHelper.resetIgnoredVisitorsToNew();
+        VisitorMenuScannerHelper.syncVisitorsFromTabList();
+        VisitorMenuScannerHelper.bindVisitorEntitiesInWorld();
         return true;
     }
 

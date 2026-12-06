@@ -126,6 +126,11 @@ final class PestVacuumTasks {
             if (SkyBlockProfileTracker.INSTANCE.getEntry() != SkyBlockProfileTracker.Stage.GARDEN) {
                self.processText("Left Garden.");
             } else if (PestVacuumController.alternateCount == 0) {
+               if (PestVacuumController.count > 0) {
+                  NebulaChatLogger.processTextAlternate("Pest Macro", "Finished clearing all pests.");
+               } else {
+                  NebulaChatLogger.processTextSecondary("Pest Macro", "No pests found in Garden.");
+               }
                self.processTarget();
             } else {
                Sequence sequence = MobHeadTextureUtil.getSequence();

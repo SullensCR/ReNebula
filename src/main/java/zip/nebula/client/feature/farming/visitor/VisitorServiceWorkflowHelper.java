@@ -60,7 +60,10 @@ public final class VisitorServiceWorkflowHelper {
         }
         for (Object obj : visitors) {
             VisitorRewardModel model = (VisitorRewardModel) obj;
-            if (model.getEntity() != null && MinecraftAccessor.getPlayer().distanceTo(model.getEntity()) < 5.0F) {
+            VisitorOfferState state = model.getNEWItemEnum();
+            if ((state == VisitorOfferState.NEW || state == VisitorOfferState.HAS_ITEMS)
+                && model.getEntity() != null
+                && MinecraftAccessor.getPlayer().distanceTo(model.getEntity()) < 5.0F) {
                 return VisitorServiceTask.Status.OPEN_VISITOR;
             }
         }

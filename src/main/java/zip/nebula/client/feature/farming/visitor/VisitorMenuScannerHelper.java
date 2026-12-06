@@ -133,6 +133,15 @@ public final class VisitorMenuScannerHelper {
         return new VisitorRewardModel.Item(itemName, "", Double.POSITIVE_INFINITY, amount);
     }
 
+    public static void resetIgnoredVisitorsToNew() {
+        for (Object value : VisitorMenuParser.lookupMap.values()) {
+            VisitorRewardModel model = (VisitorRewardModel) value;
+            if (model != null && model.getNEWItemEnum() == VisitorOfferState.IGNORED) {
+                model.setNEWItemEnum(VisitorOfferState.NEW);
+            }
+        }
+    }
+
     public static void syncVisitorsFromTabList() {
         boolean inVisitorsSection = false;
         int expectedCount = 0;
@@ -142,7 +151,7 @@ public final class VisitorMenuScannerHelper {
         List components = TabListManager.INSTANCE.getCurrentDisplayComponents();
         for (int lineIdx = 0; lineIdx < components.size(); lineIdx++) {
             Component component = (Component) components.get(lineIdx);
-            String trimmed = StringsKt.trim(component.getString()).toString();
+            String trimmed = StringsKt.trim(NebulaRuntime.parseTextSecondary(component.getString())).toString();
             if (trimmed.startsWith("Visitors:")) {
                 inVisitorsSection = true;
                 headerLineIdx = lineIdx;
@@ -159,12 +168,81 @@ public final class VisitorMenuScannerHelper {
                 parsedCount++;
             }
         }
-        VisitorMenuParser.enabled = headerLineIdx + expectedCount + 1 <= components.size();
+        boolean tabListComplete = inVisitorsSection && headerLineIdx + expectedCount + 1 <= components.size();
+        if (!inVisitorsSection || parsedCount < expectedCount) {
+            mergeWorldVisitorsFallback(updatedVisitors);
+        }
+        VisitorMenuParser.enabled = tabListComplete || !updatedVisitors.isEmpty() || !inVisitorsSection;
         Set staleKeys = SetsKt.minus(VisitorMenuParser.lookupMap.keySet(), updatedVisitors.keySet());
         if (!staleKeys.isEmpty()) {
             VisitorMenuParser.lookupMap.keySet().removeAll(staleKeys);
         }
         VisitorMenuParser.lookupMap.putAll(updatedVisitors);
+    }
+
+    private static void mergeWorldVisitorsFallback(Map updatedVisitors) {
+        if (MinecraftAccessor.getLevel() == null) {
+            return;
+        }
+        Iterable worldEntities = MinecraftAccessor.getLevel().entitiesForRendering();
+        for (Object item : worldEntities) {
+            if (!(item instanceof ArmorStand stand) || !stand.hasCustomName()) {
+                continue;
+            }
+            Component customName = stand.getCustomName();
+            if (customName == null) {
+                continue;
+            }
+            Integer colorRgb = extractComponentColorValue(customName);
+            VisitorRarityTier tier = VisitorRarityTier.Companion.computeVisitorRarityTier(colorRgb);
+            if (tier == null) {
+                continue;
+            }
+            String cleanName = StringsKt.removeSuffix(
+                StringsKt.trim(NebulaRuntime.parseTextSecondary(customName.getString())).toString(),
+                " NEW!"
+            ).trim();
+            if (cleanName.isEmpty() || updatedVisitors.containsKey(cleanName)) {
+                continue;
+            }
+            if (!hasClickStandBelow(worldEntities, stand)) {
+                continue;
+            }
+            LivingEntity npc = findClosestNpcNearStand(worldEntities, stand);
+            if (npc == null) {
+                continue;
+            }
+            VisitorRewardModel model = (VisitorRewardModel) VisitorMenuParser.lookupMap.getOrDefault(
+                cleanName,
+                new VisitorRewardModel(cleanName, tier)
+            );
+            if (model.getEntity() == null) {
+                model.setEntity(npc);
+            }
+            updatedVisitors.put(cleanName, model);
+        }
+    }
+
+    private static boolean hasClickStandBelow(Iterable worldEntities, ArmorStand labelStand) {
+        for (Object item : worldEntities) {
+            if (!(item instanceof ArmorStand other) || other == labelStand || !other.hasCustomName()) {
+                continue;
+            }
+            Component otherName = other.getCustomName();
+            if (otherName == null) {
+                continue;
+            }
+            String plain = NebulaRuntime.parseTextSecondary(otherName.getString()).trim();
+            if (!"CLICK".equalsIgnoreCase(plain)) {
+                continue;
+            }
+            double horiz = WorldUtils.horizontalDistance(other.position(), labelStand.position());
+            double dy = labelStand.getY() - other.getY();
+            if (horiz < 0.6 && dy > -0.1 && dy < 0.8) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int parseHeaderVisitorCount(String headerLine) {
@@ -197,15 +275,21 @@ public final class VisitorMenuScannerHelper {
     }
 
     private static Integer extractComponentColorValue(Component component) {
+        if (component == null) {
+            return null;
+        }
         TextColor directColor = component.getStyle().getColor();
-        if (directColor != null) {
+        if (directColor != null && VisitorRarityTier.Companion.computeVisitorRarityTier(directColor.getValue()) != null) {
             return directColor.getValue();
         }
         for (Component sibling : component.getSiblings()) {
-            TextColor siblingColor = sibling.getStyle().getColor();
-            if (siblingColor != null) {
-                return siblingColor.getValue();
+            Integer nested = extractComponentColorValue(sibling);
+            if (nested != null) {
+                return nested;
             }
+        }
+        if (directColor != null) {
+            return directColor.getValue();
         }
         return null;
     }
@@ -244,7 +328,14 @@ public final class VisitorMenuScannerHelper {
                 continue;
             }
             Component customName = stand.getCustomName();
-            if (customName == null || !Objects.equals(customName.getString(), visitorName)) {
+            if (customName == null) {
+                continue;
+            }
+            String plainStandName = StringsKt.removeSuffix(
+                NebulaRuntime.parseTextSecondary(customName.getString()).trim(),
+                " NEW!"
+            ).trim();
+            if (!Objects.equals(plainStandName, visitorName)) {
                 continue;
             }
             Integer colorRgb = extractComponentColorValue(customName);
@@ -263,7 +354,7 @@ public final class VisitorMenuScannerHelper {
                 continue;
             }
             double horizDist = WorldUtils.horizontalDistance(living.position(), stand.position());
-            if (horizDist < 0.4 && Double.compare(bestDist, horizDist) > 0) {
+            if (horizDist < 0.8 && Double.compare(bestDist, horizDist) > 0) {
                 bestNpc = living;
                 bestDist = horizDist;
             }

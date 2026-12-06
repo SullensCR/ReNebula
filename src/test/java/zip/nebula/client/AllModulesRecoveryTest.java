@@ -347,4 +347,48 @@ class AllModulesRecoveryTest {
             state.resetWorldForMapLoad("");
         }
     }
+
+    @Test
+    void publicMarketPricingAndVisitorPestGuardsHold() throws Exception {
+        String bzJson = "{\"success\":true,\"products\":{\"ENCHANTED_SUGAR_CANE\":{\"product_id\":\"ENCHANTED_SUGAR_CANE\",\"quick_status\":{\"buyPrice\":51234.5,\"sellPrice\":49876.0}}}}";
+        var bzMap = zip.nebula.client.network.http.BazaarPriceServiceHttpTask.parseHypixelBazaarJson(bzJson);
+        assertTrue(bzMap.containsKey("ENCHANTED_SUGAR_CANE"), "Hypixel v2 bazaar JSON must parse product IDs");
+        assertEquals(51234.5, bzMap.get("ENCHANTED_SUGAR_CANE").getBuyPrice(), 0.01);
+        assertEquals(49876.0, bzMap.get("ENCHANTED_SUGAR_CANE").getSellPrice(), 0.01);
+
+        String lbinJson = "{\"OVERGROWN_GRASS\":42500000,\"green_bandana\":1250000.4}";
+        var lbinMap = zip.nebula.client.network.http.SecondaryHttpTask.parseLowestBinJson(lbinJson);
+        assertEquals(42500000L, lbinMap.get("OVERGROWN_GRASS"));
+        assertEquals(1250000L, lbinMap.get("GREEN_BANDANA"));
+
+        assertEquals(
+            "ENCHANTED_SUGAR_CANE",
+            zip.nebula.client.feature.farming.visitor.VisitorMenuPricingHelper.resolveSkyblockItemId("Enchanted Sugar Cane")
+        );
+        assertEquals(
+            "INK_SACK:3",
+            zip.nebula.client.feature.farming.visitor.VisitorMenuPricingHelper.resolveSkyblockItemId("Cocoa Beans")
+        );
+        assertEquals(
+            "MUTANT_NETHER_STALK",
+            zip.nebula.client.feature.farming.visitor.VisitorMenuPricingHelper.resolveSkyblockItemId("Mutant Nether Wart")
+        );
+
+        String visitorPricingSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/farming/visitor/VisitorMenuPricingHelper.java"));
+        assertFalse(visitorPricingSrc.contains("BackendRpcClient.INSTANCE.sendRpcRequest"), "Visitor pricing must resolve locally instead of blocking on dead RPC opcode 10");
+
+        for (String rel : new String[]{
+            "src/main/java/zip/nebula/client/network/http/BazaarPriceFetcher.java",
+            "src/main/java/zip/nebula/client/network/http/BazaarPriceServiceHttpTask.java",
+            "src/main/java/zip/nebula/client/network/http/SecondaryHttpTask.java",
+            "src/main/java/zip/nebula/client/network/http/SkyBlockItemApiClient.java",
+            "src/main/java/zip/nebula/client/network/http/HypixelApiClient.java"
+        }) {
+            String src = Files.readString(Path.of(rel));
+            assertFalse(src.contains("api.nebulaclient.net"), rel + " must not call dead authenticated Nebula backend");
+        }
+
+        String pestTrackerSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/farming/pest/PestVacuumTrackerHelper.java"));
+        assertTrue(pestTrackerSrc.contains("No pests found in Garden."), "Pest Macro must report when toggled with 0 pests");
+    }
 }

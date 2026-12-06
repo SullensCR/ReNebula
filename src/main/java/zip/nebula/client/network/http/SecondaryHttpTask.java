@@ -8,6 +8,9 @@ import io.ktor.client.statement.HttpResponse;
 import io.ktor.client.statement.HttpStatement;
 import io.ktor.http.HttpMethod;
 import io.ktor.http.HttpStatusCodeKt;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import kotlin.ResultKt;
 import kotlin.Unit;
 import kotlin.coroutines.Continuation;
@@ -16,12 +19,15 @@ import kotlin.coroutines.jvm.internal.SpillingKt;
 import kotlin.coroutines.jvm.internal.SuspendLambda;
 import kotlin.jvm.functions.Function1;
 import kotlinx.serialization.json.Json;
-import zip.nebula.client.NebulaClient;
+import kotlinx.serialization.json.JsonElement;
+import kotlinx.serialization.json.JsonElementKt;
+import kotlinx.serialization.json.JsonObject;
+import kotlinx.serialization.json.JsonPrimitive;
 import zip.nebula.client.core.NebulaRuntime;
 import zip.nebula.client.util.kotlin.KotlinReflectBridge;
 
 public final class SecondaryHttpTask extends SuspendLambda implements Function1<Object, Object> {
-    private static final String LBIN_URL = "https://api.nebulaclient.net/hypixel/prices/lbin";
+    private static final String LBIN_URL = "https://raw.githubusercontent.com/SkyHelperBot/Prices/main/pricesV2.json";
 
     public Object state;
     public Object secondaryState;
@@ -104,19 +110,37 @@ public final class SecondaryHttpTask extends SuspendLambda implements Function1<
             }
         }
 
-        json.getSerializersModule();
-        BazaarPriceDtos.SecondaryEntry decoded = (BazaarPriceDtos.SecondaryEntry) json.decodeFromString(
-            BazaarPriceDtos.SecondaryEntry.COMPANION.createSerializer(),
-            (String) bodyTextObj
-        );
-        return decoded.getPrices();
+        return parseLowestBinJson((String) bodyTextObj);
+    }
+
+    public static Map<String, Long> parseLowestBinJson(String bodyText) {
+        JsonObject root = JsonElementKt.getJsonObject(NebulaRuntime.getJSON().parseToJsonElement(bodyText));
+        JsonElement nestedPrices = root.get("prices");
+        JsonObject source = nestedPrices instanceof JsonObject pricesObj ? pricesObj : root;
+        Map<String, Long> result = new LinkedHashMap<>(Math.max(16, source.size() * 2));
+        for (Map.Entry<String, JsonElement> entry : source.entrySet()) {
+            if (!(entry.getValue() instanceof JsonPrimitive prim)) {
+                continue;
+            }
+            Double parsed = JsonElementKt.getDoubleOrNull(prim);
+            if (parsed != null && Double.isFinite(parsed.doubleValue()) && parsed.doubleValue() > 0.0) {
+                long rounded = Math.round(parsed.doubleValue());
+                if (rounded > 0L) {
+                    String key = entry.getKey();
+                    result.put(key, Long.valueOf(rounded));
+                    String upper = key.toUpperCase(Locale.ROOT);
+                    if (!upper.equals(key)) {
+                        result.putIfAbsent(upper, Long.valueOf(rounded));
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     private static HttpRequestBuilder buildGetRequest(String url) {
         HttpRequestBuilder requestBuilder = new HttpRequestBuilder();
         HttpRequestKt.url(requestBuilder, url);
-        String sessionStatus = NebulaClient.INSTANCE.getSessionStatus();
-        UtilsKt.bearerAuth(requestBuilder, sessionStatus != null ? sessionStatus : "");
         requestBuilder.setMethod(HttpMethod.Get);
         return requestBuilder;
     }

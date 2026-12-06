@@ -14,9 +14,18 @@ import io.ktor.http.HttpStatusCodeKt;
 import io.ktor.http.content.NullBody;
 import io.ktor.http.content.OutgoingContent;
 import io.ktor.util.reflect.TypeInfo;
+import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Optional;
 import kotlin.Pair;
 import kotlin.ResultKt;
 import kotlin.Unit;
@@ -38,7 +47,14 @@ import kotlinx.serialization.DeserializationStrategy;
 import kotlinx.serialization.SerializationStrategy;
 import kotlinx.serialization.builtins.BuiltinSerializersKt;
 import kotlinx.serialization.json.Json;
+import kotlinx.serialization.json.JsonElement;
+import kotlinx.serialization.json.JsonElementKt;
+import kotlinx.serialization.json.JsonObject;
+import kotlinx.serialization.json.JsonPrimitive;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.item.ItemStack;
 import zip.nebula.client.NebulaClient;
 import zip.nebula.client.core.NebulaRuntime;
@@ -48,7 +64,10 @@ import zip.nebula.client.util.kotlin.CoroutineUtils;
 import zip.nebula.client.util.kotlin.KotlinReflectBridge;
 
 public final class BazaarPriceFetcher {
-    private static final String ITEM_PRICES_URL = "https://api.nebulaclient.net/hypixel/prices/items";
+    private static final String COFL_BIN_URL_PREFIX = "https://sky.coflnet.com/api/item/price/";
+    private static final java.net.http.HttpClient COFL_HTTP = java.net.http.HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(3))
+        .build();
 
     private BazaarPriceFetcher() {
     }
@@ -163,114 +182,206 @@ public final class BazaarPriceFetcher {
         AsyncContinuation cont = unwrapFetchContinuation(service, continuation);
         Object result = cont.result;
         Object coroutineSuspended = IntrinsicsKt.getCOROUTINE_SUSPENDED();
-        Json json;
-        DeserializationStrategy deserializationStrategy;
-        Object bodyTextObj;
 
-        if (cont.count == 2) {
-            deserializationStrategy = (DeserializationStrategy) cont.fallbackState;
-            json = (Json) cont.altState;
-            itemKeys = (List) cont.state;
-            ResultKt.throwOnFailure(result);
-            bodyTextObj = result;
-        } else {
-            Object responseObj;
-            if (cont.count == 0) {
+        switch (cont.count) {
+            case 0:
                 ResultKt.throwOnFailure(result);
-                HttpClient httpClient = NebulaRuntime.getHTTP_CLIENT();
-                HttpRequestBuilder requestBuilder = buildItemPricesRequest(itemKeys);
-                HttpStatement statement = new HttpStatement(requestBuilder, httpClient);
-                cont.state = itemKeys;
-                cont.secondaryState = SpillingKt.nullOutSpilledVariable(httpClient);
-                cont.altState = SpillingKt.nullOutSpilledVariable(ITEM_PRICES_URL);
-                cont.fallbackState = SpillingKt.nullOutSpilledVariable(httpClient);
-                cont.extraState = SpillingKt.nullOutSpilledVariable(requestBuilder);
-                cont.auxState = SpillingKt.nullOutSpilledVariable(httpClient);
-                cont.extendedState = SpillingKt.nullOutSpilledVariable(requestBuilder);
-                cont.count = 1;
-                responseObj = statement.execute(cont);
-                if (responseObj == coroutineSuspended) {
-                    return coroutineSuspended;
+                if (!service.isEntry()) {
+                    cont.state = itemKeys;
+                    cont.count = 1;
+                    Object loaded = executeBothAsync(cont);
+                    if (loaded == coroutineSuspended) {
+                        return coroutineSuspended;
+                    }
                 }
-            } else if (cont.count == 1) {
+                break;
+            case 1:
                 itemKeys = (List) cont.state;
                 ResultKt.throwOnFailure(result);
-                responseObj = result;
-            } else {
+                break;
+            default:
                 throw new IllegalStateException("call to 'resume' before 'invoke' with coroutine");
-            }
+        }
 
-            HttpResponse httpResponse = (HttpResponse) responseObj;
-            if (!HttpStatusCodeKt.isSuccess(httpResponse.getStatus())) {
-                throw new IllegalStateException("HTTP " + httpResponse.getStatus().getValue());
-            }
+        List<BazaarItemMetadataDtos.SecondaryHelper> resolved = new ArrayList<>(itemKeys.size());
+        for (Object keyObj : itemKeys) {
+            resolved.add(resolveLocalItemPrice((String) keyObj));
+        }
+        return resolved;
+    }
 
-            json = NebulaRuntime.getJSON();
-            deserializationStrategy = BuiltinSerializersKt.ListSerializer(
-                BuiltinSerializersKt.getNullable(BazaarItemMetadataDtos.SecondaryHelper.COMPANION.createSerializer())
+    public static BazaarItemMetadataDtos.SecondaryHelper resolveLocalItemPrice(String encodedItemKey) {
+        if (encodedItemKey == null || encodedItemKey.isEmpty()) {
+            return null;
+        }
+        DecodedNbtItem decoded = decodeItemKey(encodedItemKey);
+        if (decoded == null || decoded.itemId == null || decoded.itemId.isEmpty()) {
+            return null;
+        }
+        String itemId = decoded.itemId;
+        String itemName = decoded.itemName != null && !decoded.itemName.isEmpty() ? decoded.itemName : itemId;
+        long nowMs = System.currentTimeMillis();
+
+        BazaarPriceService.Helper bz = BazaarPriceService.INSTANCE.resolveEntry(itemId);
+        if (bz != null && (bz.getSellPrice() > 0.0 || bz.getBuyPrice() > 0.0)) {
+            long unitSell = Math.round(bz.getSellPrice() > 0.0 ? bz.getSellPrice() : bz.getBuyPrice());
+            long unitBuy = Math.round(bz.getBuyPrice() > 0.0 ? bz.getBuyPrice() : bz.getSellPrice());
+            return buildHelper(itemId, itemName, decoded.itemUuid, unitBuy, unitSell, null, null, null, Boolean.TRUE, nowMs);
+        }
+
+        Long cachedLbin = BazaarPriceService.INSTANCE.resolveSecondaryEntry(itemId);
+        CoflBinQuote cofl = fetchCoflBinQuote(itemId);
+        Long lbin = cofl != null && cofl.lowest != null ? cofl.lowest : cachedLbin;
+        Long secondLbin = cofl != null ? cofl.secondLowest : null;
+        String auctionUuid = cofl != null ? cofl.uuid : null;
+
+        if (lbin != null && lbin.longValue() > 0L) {
+            long suggested = lbin.longValue() > 1000L ? lbin.longValue() - 1000L : lbin.longValue();
+            return buildHelper(
+                itemId,
+                itemName,
+                decoded.itemUuid,
+                Long.valueOf(suggested),
+                lbin,
+                lbin,
+                auctionUuid,
+                secondLbin,
+                Boolean.valueOf(cofl != null && cofl.lowest != null),
+                nowMs
             );
-            cont.state = itemKeys;
-            cont.secondaryState = SpillingKt.nullOutSpilledVariable(httpResponse);
-            cont.altState = json;
-            cont.fallbackState = deserializationStrategy;
-            cont.extraState = null;
-            cont.auxState = null;
-            cont.extendedState = null;
-            cont.count = 2;
-            bodyTextObj = KotlinReflectBridge.HttpResponseKt_bodyAsText$default(httpResponse, null, cont, 1, null);
-            if (bodyTextObj == coroutineSuspended) {
-                return coroutineSuspended;
+        }
+
+        Double npc = BazaarPriceService.INSTANCE.resolveAmount(itemId);
+        if (npc != null && npc.doubleValue() > 0.0) {
+            long npcRounded = Math.round(npc.doubleValue());
+            return buildHelper(itemId, itemName, decoded.itemUuid, npcRounded, npcRounded, null, null, null, Boolean.FALSE, nowMs);
+        }
+        return null;
+    }
+
+    private static BazaarItemMetadataDtos.SecondaryHelper buildHelper(
+        String itemId,
+        String itemName,
+        String itemUuid,
+        Long price,
+        Long estimate,
+        Long lbin,
+        String lbinAuctionId,
+        Long secondLbin,
+        Boolean confident,
+        long evaluatedAtMs
+    ) {
+        return new BazaarItemMetadataDtos.SecondaryHelper(
+            0x1FFFF,
+            itemId,
+            itemName,
+            itemUuid,
+            price,
+            estimate,
+            estimate,
+            null,
+            null,
+            lbin,
+            lbinAuctionId,
+            secondLbin,
+            Boolean.valueOf(lbin != null),
+            null,
+            null,
+            Boolean.FALSE,
+            confident,
+            Long.valueOf(evaluatedAtMs),
+            null
+        );
+    }
+
+    private static DecodedNbtItem decodeItemKey(String encodedItemKey) {
+        try {
+            byte[] raw = Base64.getDecoder().decode(encodedItemKey);
+            CompoundTag root = NbtIo.readCompressed(new ByteArrayInputStream(raw), NbtAccounter.unlimitedHeap());
+            Optional<ListTag> itemsOpt = root.getList("i");
+            if (itemsOpt.isEmpty() || itemsOpt.get().isEmpty()) {
+                return null;
+            }
+            Optional<CompoundTag> entryOpt = itemsOpt.get().getCompound(0);
+            if (entryOpt.isEmpty()) {
+                return null;
+            }
+            Optional<CompoundTag> tagOpt = entryOpt.get().getCompound("tag");
+            if (tagOpt.isEmpty()) {
+                return null;
+            }
+            CompoundTag tag = tagOpt.get();
+            String itemId = null;
+            String itemUuid = null;
+            Optional<CompoundTag> extraOpt = tag.getCompound("ExtraAttributes");
+            if (extraOpt.isPresent()) {
+                CompoundTag extra = extraOpt.get();
+                itemId = extra.getString("id").orElse(null);
+                itemUuid = extra.getString("uuid").orElse(null);
+            }
+            String itemName = tag.getCompound("display")
+                .flatMap(display -> display.getString("Name"))
+                .orElse(itemId);
+            return new DecodedNbtItem(itemId, itemName, itemUuid);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static CoflBinQuote fetchCoflBinQuote(String itemId) {
+        try {
+            String encodedId = URLEncoder.encode(itemId, StandardCharsets.UTF_8);
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(COFL_BIN_URL_PREFIX + encodedId + "/bin"))
+                .timeout(Duration.ofSeconds(3))
+                .header("User-Agent", "OpenNebula/2.5.10")
+                .GET()
+                .build();
+            java.net.http.HttpResponse<String> response = COFL_HTTP.send(request, BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return null;
+            }
+            JsonElement parsed = NebulaRuntime.getJSON().parseToJsonElement(response.body());
+            if (!(parsed instanceof JsonObject obj)) {
+                return null;
+            }
+            Long lowest = readPositiveLong(obj, "lowest");
+            Long secondLowest = readPositiveLong(obj, "secondLowest");
+            String uuid = readNonEmptyString(obj, "uuid");
+            if (lowest == null) {
+                return null;
+            }
+            return new CoflBinQuote(lowest, secondLowest, uuid);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Long readPositiveLong(JsonObject obj, String key) {
+        JsonElement elem = obj.get(key);
+        if (elem instanceof JsonPrimitive prim) {
+            Double value = JsonElementKt.getDoubleOrNull(prim);
+            if (value != null && Double.isFinite(value.doubleValue()) && value.doubleValue() > 0.0) {
+                long rounded = Math.round(value.doubleValue());
+                return rounded > 0L ? Long.valueOf(rounded) : null;
             }
         }
-
-        List decodedList = (List) json.decodeFromString(deserializationStrategy, (String) bodyTextObj);
-        if (decodedList.size() != itemKeys.size()) {
-            throw new IllegalStateException(decodedList.size() + " values for " + itemKeys.size() + " items");
-        }
-        return decodedList;
+        return null;
     }
 
-    private static HttpRequestBuilder buildItemPricesRequest(List itemKeys) {
-        HttpRequestBuilder requestBuilder = new HttpRequestBuilder();
-        requestBuilder.setMethod(HttpMethod.Post);
-        HttpRequestKt.url(requestBuilder, ITEM_PRICES_URL);
-        String sessionStatus = NebulaClient.INSTANCE.getSessionStatus();
-        UtilsKt.bearerAuth(requestBuilder, sessionStatus != null ? sessionStatus : "");
-        HttpMessagePropertiesKt.contentType(requestBuilder, Application.INSTANCE.getJson());
-
-        SerializationStrategy listSerializer = BuiltinSerializersKt.ListSerializer(
-            BuiltinSerializersKt.serializer(StringCompanionObject.INSTANCE)
-        );
-        Object encodedBody = NebulaRuntime.getJSON().encodeToString(listSerializer, itemKeys);
-        applyStringRequestBody(requestBuilder, encodedBody);
-        requestBuilder.setMethod(HttpMethod.Post);
-        return requestBuilder;
+    private static String readNonEmptyString(JsonObject obj, String key) {
+        JsonElement elem = obj.get(key);
+        if (elem instanceof JsonPrimitive prim && prim.isString()) {
+            String content = prim.getContent();
+            return content != null && !content.isEmpty() ? content : null;
+        }
+        return null;
     }
 
-    private static void applyStringRequestBody(HttpRequestBuilder requestBuilder, Object encodedBody) {
-        if (encodedBody == null) {
-            requestBuilder.setBody(NullBody.INSTANCE);
-            requestBuilder.setBodyType(resolveStringTypeInfo());
-            return;
-        }
-        requestBuilder.setBody(encodedBody);
-        if (encodedBody instanceof OutgoingContent) {
-            requestBuilder.setBodyType(null);
-        } else {
-            requestBuilder.setBodyType(resolveStringTypeInfo());
-        }
+    private record DecodedNbtItem(String itemId, String itemName, String itemUuid) {
     }
 
-    private static TypeInfo resolveStringTypeInfo() {
-        KClass kClass = Reflection.getOrCreateKotlinClass(String.class);
-        KType kType;
-        try {
-            kType = Reflection.typeOf(String.class);
-        } catch (Throwable ex) {
-            NebulaClient.INSTANCE.getLOGGER().debug("Failed to resolve Kotlin KType for String", ex);
-            kType = null;
-        }
-        return new TypeInfo(kClass, false, kType);
+    private record CoflBinQuote(Long lowest, Long secondLowest, String uuid) {
     }
 
     private static List<String> resolveItemKeys(List items) {

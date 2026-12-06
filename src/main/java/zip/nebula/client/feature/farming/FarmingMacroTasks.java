@@ -332,7 +332,17 @@ final class FarmingMacroTasks {
             return false;
         }
         int required = ((Number) VisitorsMacroFeature.INSTANCE.getMinimumVisitorsRequired().getValue()).intValue();
-        if (VisitorMenuParser.INSTANCE.getLookupMap().size() < required) {
+        int servableCount = 0;
+        for (Object obj : VisitorMenuParser.INSTANCE.getLookupMap().values()) {
+            zip.nebula.client.feature.farming.visitor.VisitorRewardModel model =
+                (zip.nebula.client.feature.farming.visitor.VisitorRewardModel) obj;
+            zip.nebula.client.feature.farming.visitor.VisitorOfferState state = model.getNEWItemEnum();
+            if (state == zip.nebula.client.feature.farming.visitor.VisitorOfferState.NEW
+                || state == zip.nebula.client.feature.farming.visitor.VisitorOfferState.HAS_ITEMS) {
+                servableCount++;
+            }
+        }
+        if (servableCount < required) {
             return false;
         }
         NebulaChatLogger.processText(self.getMacroName(), "Found some visitors, serving them now");

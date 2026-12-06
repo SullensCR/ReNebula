@@ -143,15 +143,9 @@ public final class SkyBlockItemApiClient {
                             try {
                                 obj = skyBlockItemApiClient;
                                 HttpClient http_client = NebulaRuntime.getHTTP_CLIENT();
-                                String str = "https://api.nebulaclient.net/hypixel/items";
+                                String str = "https://api.hypixel.net/v2/resources/skyblock/items";
                                 HttpRequestBuilder httpRequestBuilder = new HttpRequestBuilder();
                                 HttpRequestKt.url(httpRequestBuilder, str);
-                                HttpMessageBuilder httpMessageBuilder = httpRequestBuilder;
-                                String sessionStatus = NebulaClient.INSTANCE.getSessionStatus();
-                                if (sessionStatus == null) {
-                                    sessionStatus = "";
-                                }
-                                UtilsKt.bearerAuth(httpMessageBuilder, sessionStatus);
                                 httpRequestBuilder.setMethod(HttpMethod.Get);
                                 HttpStatement httpStatement = new HttpStatement(httpRequestBuilder, http_client);
                                 asyncContinuation.state = SpillingKt.nullOutSpilledVariable(obj);
