@@ -342,25 +342,74 @@ public final class HyperlaneLineEvaluator {
         if (!Double.isFinite(dist) || dist > 1024.0) {
             return false;
         }
-        int steps = Math.max(1, (int) Math.ceil(dist * 2.5));
+        int steps = Math.max(1, (int) Math.ceil(dist * 2.0));
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / (double) steps;
             double px = from.x + dx * t;
             double py = from.y + dy * t;
             double pz = from.z + dz * t;
-            AABB box = new AABB(
+            if (corridorSliceBlocked(
+                world,
                 px - halfW + EPS,
                 py + minRelY + EPS,
                 pz - halfW + EPS,
                 px + halfW - EPS,
                 py + maxRelY - EPS,
                 pz + halfW - EPS
-            );
-            if (intersectsLoadedOrUnloaded(world, box) || touchesFluidOrHazard(world, box)) {
+            )) {
                 return false;
             }
         }
         return true;
+    }
+
+    private static boolean corridorSliceBlocked(
+        HyperlaneWorldState world,
+        double minX,
+        double minY,
+        double minZ,
+        double maxX,
+        double maxY,
+        double maxZ
+    ) {
+        int bx0 = Mth.floor(minX);
+        int bx1 = Mth.floor(maxX);
+        int by0 = Mth.floor(minY);
+        int by1 = Mth.floor(maxY);
+        int bz0 = Mth.floor(minZ);
+        int bz1 = Mth.floor(maxZ);
+        for (int x = bx0; x <= bx1; x++) {
+            int cx = x >> 4;
+            for (int z = bz0; z <= bz1; z++) {
+                int cz = z >> 4;
+                if (!world.isChunkLoaded(cx, cz)) {
+                    return true;
+                }
+                for (int y = by0; y <= by1; y++) {
+                    if (world.isEntityBlocked(x, y, z)) {
+                        return true;
+                    }
+                    HyperlaneBlockEntry entry = world.getBlockEntryAt(x, y, z);
+                    if (entry.isAir()) {
+                        continue;
+                    }
+                    if (entry.isLiquid() || entry.isDamageHazard()) {
+                        return true;
+                    }
+                    if (!entry.collisionBoxes.isEmpty()) {
+                        for (int b = 0, n = entry.collisionBoxes.size(); b < n; b++) {
+                            AABB cb = entry.collisionBoxes.get(b);
+                            if (x + cb.minX < maxX && x + cb.maxX > minX
+                                && y + cb.minY < maxY && y + cb.maxY > minY
+                                && z + cb.minZ < maxZ && z + cb.maxZ > minZ) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     public static double minObstacleClearance(

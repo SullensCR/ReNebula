@@ -91,6 +91,15 @@ public final class FlightPathPlanner {
         List<Vec3> rawWaypoints = findAirCorridorWaypoints(
             takeoffSetup.cruiseStart(), cruiseEnd, margin, blacklisted, avoidBlocks, session, world
         );
+        if ((rawWaypoints == null || rawWaypoints.isEmpty())
+            && margin > 0.08
+            && session.checkAbortStatus() == SearchModels.STATUS_FOUND) {
+            // Fall back to a tight-clearance flight corridor when the approach point hugs crops, fences, or walls.
+            margin = 0.05;
+            rawWaypoints = findAirCorridorWaypoints(
+                takeoffSetup.cruiseStart(), cruiseEnd, margin, blacklisted, avoidBlocks, session, world
+            );
+        }
         if (rawWaypoints == null || rawWaypoints.isEmpty()) {
             return null;
         }
@@ -200,13 +209,11 @@ public final class FlightPathPlanner {
         for (int i = 0, n = finalPoints.size(); i < n; i++) {
             Vec3 cur = finalPoints.get(i);
             rawDist += (float) prev.distanceTo(cur);
-            double clr = world.minObstacleClearance(prev.lerp(cur, 0.5), Math.min(4.0, reach));
+            double clr = world.minObstacleClearance(prev.lerp(cur, 0.5), Math.min(2.0, reach));
             if (clr < 1.0) {
                 clearanceCost += near1 * (float) (1.0 - clr) * comfort;
             } else if (clr < 2.0) {
                 clearanceCost += near2 * (float) (2.0 - clr) * comfort;
-            } else if (clr < 3.0) {
-                clearanceCost += near3 * (float) (3.0 - clr) * comfort;
             }
             prev = cur;
         }
@@ -277,16 +284,24 @@ public final class FlightPathPlanner {
         double totalDist = start.distanceTo(end);
         int step = totalDist > 48.0 ? 2 : 1;
         long goalPacked = BlockPos.asLong(quantize(end.x, step), quantize(end.y, step), quantize(end.z, step));
-        int maxVoxelExpansions = Math.clamp(session.maxExpansions / 8, 512, 8_000);
+        int maxVoxelExpansions = Math.clamp(session.maxExpansions / 8, 512, 3_000);
+        int pad = Math.max(16, (int) Math.ceil(totalDist * 0.5) + 12);
+        int boundMinX = (int) Math.floor(Math.min(start.x, end.x)) - pad;
+        int boundMaxX = (int) Math.ceil(Math.max(start.x, end.x)) + pad;
+        int boundMinY = Math.max(-62, (int) Math.floor(Math.min(start.y, end.y)) - Math.min(pad, 24));
+        int boundMaxY = Math.min(318, (int) Math.ceil(Math.max(start.y, end.y)) + Math.min(pad, 32));
+        int boundMinZ = (int) Math.floor(Math.min(start.z, end.z)) - pad;
+        int boundMaxZ = (int) Math.ceil(Math.max(start.z, end.z)) + pad;
 
         Map<Long, AirNode> nodes = new HashMap<>(512);
+        Map<Long, Boolean> passableCache = new HashMap<>(1024);
         PriorityQueue<AirNode> open = new PriorityQueue<>((a, b) -> Float.compare(a.f, b.f));
 
         int sx = quantize(start.x, step);
         int sy = quantize(start.y, step);
         int sz = quantize(start.z, step);
         long startPacked = BlockPos.asLong(sx, sy, sz);
-        AirNode root = new AirNode(startPacked, sx, sy, sz, start, 0.0F, (float) totalDist, null);
+        AirNode root = new AirNode(startPacked, sx, sy, sz, start, 0.0F, (float) totalDist * 1.5F, null);
         nodes.put(startPacked, root);
         open.add(root);
 
@@ -303,10 +318,14 @@ public final class FlightPathPlanner {
                 return null;
             }
             if ((cur.packed == goalPacked || cur.pos.distanceToSqr(end) <= (step * step + 1.5))
-                && world.hasClearFlightCorridor(cur.pos, end, Math.min(0.15, margin))) {
+                && world.hasClearFlightCorridor(cur.pos, end, Math.min(0.05, margin))) {
                 return extractAndStringPullAirNodes(cur, end, margin, blacklisted, world);
             }
-            expandAirNodeNeighbors(cur, end, step, goalPacked, margin, blacklisted, avoidBlocks, nodes, open, world);
+            expandAirNodeNeighbors(
+                cur, end, step, goalPacked, margin,
+                boundMinX, boundMaxX, boundMinY, boundMaxY, boundMinZ, boundMaxZ,
+                blacklisted, avoidBlocks, nodes, passableCache, open, world
+            );
         }
         return null;
     }
@@ -317,17 +336,27 @@ public final class FlightPathPlanner {
         int step,
         long goalPacked,
         double margin,
+        int boundMinX,
+        int boundMaxX,
+        int boundMinY,
+        int boundMaxY,
+        int boundMinZ,
+        int boundMaxZ,
         List<SpatialRegion> blacklisted,
         Set<Long> avoidBlocks,
         Map<Long, AirNode> nodes,
+        Map<Long, Boolean> passableCache,
         PriorityQueue<AirNode> open,
         HyperlaneWorldState world
     ) {
+        double bodyWidth = 0.6 + Math.min(0.4, margin);
+        double bodyHeight = 1.8 + Math.min(0.2, margin);
+        double stepMargin = Math.min(0.2, margin);
         for (int[] d : NEIGHBORS_26) {
             int nx = cur.x + d[0] * step;
             int ny = cur.y + d[1] * step;
             int nz = cur.z + d[2] * step;
-            if (ny < -62 || ny > 318) {
+            if (nx < boundMinX || nx > boundMaxX || ny < boundMinY || ny > boundMaxY || nz < boundMinZ || nz > boundMaxZ) {
                 continue;
             }
             long nKey = BlockPos.asLong(nx, ny, nz);
@@ -338,13 +367,43 @@ public final class FlightPathPlanner {
             if (existing != null && existing.closed) {
                 continue;
             }
-            Vec3 candPos = nKey == goalPacked ? end : new Vec3(nx + 0.5, ny + 0.2, nz + 0.5);
-            if (SearchModels.isExcludedPoint(blacklisted, candPos)
-                || !world.isPassableBody(candPos.x, candPos.y, candPos.z, 0.6 + margin * 2.0, 1.8 + margin)
-                || !world.hasClearFlightCorridor(cur.pos, candPos, margin)) {
-                continue;
+            boolean isGoalCell = nKey == goalPacked;
+            Vec3 candPos = isGoalCell ? end : new Vec3(nx + 0.5, ny + 0.2, nz + 0.5);
+            if (isGoalCell) {
+                if (SearchModels.isExcludedPoint(blacklisted, candPos)
+                    || !world.isPassableBody(candPos.x, candPos.y, candPos.z, 0.6, 1.8)
+                    || !world.hasClearFlightCorridor(cur.pos, candPos, Math.min(0.05, margin))) {
+                    continue;
+                }
+            } else {
+                Boolean cached = passableCache.get(nKey);
+                boolean passable;
+                if (cached != null) {
+                    passable = cached.booleanValue();
+                } else {
+                    passable = !SearchModels.isExcludedPoint(blacklisted, candPos)
+                        && world.isPassableBody(candPos.x, candPos.y, candPos.z, bodyWidth, bodyHeight);
+                    passableCache.put(nKey, passable);
+                }
+                if (!passable) {
+                    continue;
+                }
+                // For diagonal or multi-block steps, check midpoint clearance instead of re-checking both endpoints 5x.
+                int nonZeroAxes = (d[0] != 0 ? 1 : 0) + (d[1] != 0 ? 1 : 0) + (d[2] != 0 ? 1 : 0);
+                if (step > 1) {
+                    if (!world.hasClearFlightCorridor(cur.pos, candPos, stepMargin)) {
+                        continue;
+                    }
+                } else if (nonZeroAxes > 1) {
+                    double mx = (cur.pos.x + candPos.x) * 0.5;
+                    double my = (cur.pos.y + candPos.y) * 0.5;
+                    double mz = (cur.pos.z + candPos.z) * 0.5;
+                    if (!world.isPassableBody(mx, my, mz, bodyWidth, bodyHeight)) {
+                        continue;
+                    }
+                }
             }
-            relaxAirNeighbor(cur, existing, nKey, nx, ny, nz, candPos, end, margin, blacklisted, nodes, open, world);
+            relaxAirNeighbor(cur, existing, nKey, nx, ny, nz, candPos, end, nodes, open, world);
         }
     }
 
@@ -357,40 +416,37 @@ public final class FlightPathPlanner {
         int nz,
         Vec3 candPos,
         Vec3 end,
-        double margin,
-        List<SpatialRegion> blacklisted,
         Map<Long, AirNode> nodes,
         PriorityQueue<AirNode> open,
         HyperlaneWorldState world
     ) {
-        AirNode bestParent = cur;
         float baseG = cur.g + (float) cur.pos.distanceTo(candPos);
-        if (cur.parent != null
-            && !SearchModels.segmentHitsRegions(blacklisted, cur.parent.pos, candPos)
-            && world.hasClearFlightCorridor(cur.parent.pos, candPos, margin)) {
-            float shortcutG = cur.parent.g + (float) cur.parent.pos.distanceTo(candPos);
-            if (shortcutG <= baseG + 0.01F) {
-                bestParent = cur.parent;
-                baseG = shortcutG;
-            }
-        }
-
-        double clr = world.minObstacleClearance(candPos, 2.5);
-        float clrPenalty = clr < 1.0 ? (float) ((1.0 - clr) * 2.5) : 0.0F;
+        // Fast 6-axial neighbor solid check replaces 343-block 3D minObstacleClearance inside the inner A* loop.
+        float clrPenalty = hasImmediateAdjacentObstacle(nx, ny, nz, world) ? 0.65F : 0.0F;
         float tentativeG = baseG + clrPenalty;
 
         if (existing == null) {
-            float h = (float) candPos.distanceTo(end);
-            AirNode next = new AirNode(nKey, nx, ny, nz, candPos, tentativeG, tentativeG + h, bestParent);
+            float h = (float) candPos.distanceTo(end) * 1.5F;
+            AirNode next = new AirNode(nKey, nx, ny, nz, candPos, tentativeG, tentativeG + h, cur);
             nodes.put(nKey, next);
             open.add(next);
         } else if (tentativeG + 1.0E-4F < existing.g) {
             float h = existing.f - existing.g;
             existing.g = tentativeG;
             existing.f = tentativeG + h;
-            existing.parent = bestParent;
+            existing.parent = cur;
             open.add(existing);
         }
+    }
+
+    private static boolean hasImmediateAdjacentObstacle(int x, int y, int z, HyperlaneWorldState world) {
+        int cy = y + 1;
+        return !world.getBlockEntryAt(x + 1, cy, z).isAir()
+            || !world.getBlockEntryAt(x - 1, cy, z).isAir()
+            || !world.getBlockEntryAt(x, cy, z + 1).isAir()
+            || !world.getBlockEntryAt(x, cy, z - 1).isAir()
+            || !world.getBlockEntryAt(x, y - 1, z).isAir()
+            || !world.getBlockEntryAt(x, y + 2, z).isAir();
     }
 
     private static List<Vec3> extractAndStringPullAirNodes(

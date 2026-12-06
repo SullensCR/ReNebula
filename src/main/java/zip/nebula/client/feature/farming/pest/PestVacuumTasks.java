@@ -401,32 +401,19 @@ final class PestVacuumTasks {
                                     Sequence sequence2 = MobHeadTextureUtil.getSequence();
                                     Iterator it2 = sequence2.iterator();
 
-                                    player = null;
+                                    Entity unreachablePest = null;
                                     while (it2.hasNext()) {
-
-                                       Object item3;
-                                       label394: {
-                                          item3 = it2.next();
-                                          Entity entity2 = (Entity)item3;
-                                          if (entity2.isAlive()) {
-                                             Integer intVal6 = (Integer)PestVacuumController.lookupMap.get(entity2.getId());
-                                             if ((intVal6 != null ? intVal6 : 0) >= 2 && entity2.position().distanceTo(vec5) < 3.0) {
-                                                matched = true;
-                                                break label394;
-                                             }
+                                       Entity entity2 = (Entity) it2.next();
+                                       if (entity2.isAlive()) {
+                                          Integer intVal6 = (Integer) PestVacuumController.lookupMap.get(entity2.getId());
+                                          if ((intVal6 != null ? intVal6 : 0) >= 2 && entity2.position().distanceTo(vec5) < 3.0) {
+                                             unreachablePest = entity2;
+                                             break;
                                           }
-
-                                          matched = false;
-                                       }
-
-                                       if (matched) {
-                                          player = item3;
-                                          break;
                                        }
                                     }
 
-                                    Entity entity3 = ((LocalPlayer) player);
-                                    if (entity3 != null) {
+                                    if (unreachablePest != null) {
                                        PestVacuumController.extendedLastUpdateInstant = KotlinStdlib.instantPlus(System.INSTANCE.now(), DurationKt.toDuration(2, DurationUnit.MINUTES));
                                        PestVacuumController.INSTANCE.processText("The Pest Tracker leads to a pest that couldn't be reached, continuing farming.");
                                        return;

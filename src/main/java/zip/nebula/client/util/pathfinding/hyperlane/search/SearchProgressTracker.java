@@ -132,7 +132,7 @@ public final class SearchProgressTracker {
             if (next > this.maxExpansions) {
                 return SearchModels.STATUS_BUDGET;
             }
-            if ((next & 63) == 0) {
+            if ((next & 15) == 0) {
                 if (Thread.currentThread().isInterrupted()) {
                     this.cancelled.set(true);
                     return SearchModels.STATUS_CANCELLED;

@@ -8,16 +8,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.LevelChunkSection;
-import zip.nebula.client.NebulaClient;
-import zip.nebula.client.util.pathfinding.engine.PathfindingMapCache;
-import zip.nebula.client.util.player.MinecraftAccessor;
 
 public final class HyperlaneChunkStore {
     public static final class SectionData {
@@ -245,60 +237,7 @@ public final class HyperlaneChunkStore {
     }
 
     public ChunkColumn getOrPopulateChunk(int chunkX, int chunkZ, int airStateId) {
-        ChunkColumn col = this.chunks.get(ChunkPos.pack(chunkX, chunkZ));
-        return col != null ? col : tryPopulateFromLiveLevel(chunkX, chunkZ, airStateId);
-    }
-
-    private ChunkColumn tryPopulateFromLiveLevel(int chunkX, int chunkZ, int airStateId) {
-        if (!PathfindingMapCache.INSTANCE.isActive()) {
-            return null;
-        }
-        try {
-            ClientLevel level = MinecraftAccessor.getLevel();
-            if (level == null) {
-                return null;
-            }
-            LevelChunk liveChunk = level.getChunkSource().getChunk(chunkX, chunkZ, false);
-            if (liveChunk == null) {
-                return null;
-            }
-            LevelChunkSection[] liveSections = liveChunk.getSections();
-            if (liveSections == null || liveSections.length == 0) {
-                return null;
-            }
-            SectionData[] built = new SectionData[liveSections.length];
-            for (int s = 0; s < liveSections.length; s++) {
-                built[s] = captureLiveSection(liveSections[s], airStateId);
-            }
-            long key = ChunkPos.pack(chunkX, chunkZ);
-            ChunkColumn created = new ChunkColumn(chunkX, chunkZ, liveChunk.getMinSectionY(), built);
-            ChunkColumn prev = this.chunks.putIfAbsent(key, created);
-            if (prev != null) {
-                return prev;
-            }
-            this.mutationVersion.incrementAndGet();
-            return created;
-        } catch (RuntimeException ex) {
-            NebulaClient.INSTANCE.getLOGGER().debug("Live chunk capture skipped for ({}, {})", chunkX, chunkZ, ex);
-            return null;
-        }
-    }
-
-    private static SectionData captureLiveSection(LevelChunkSection section, int airStateId) {
-        if (section == null || section.hasOnlyAir()) {
-            return SectionData.ofUniform(airStateId);
-        }
-        short[] raw = new short[4096];
-        int idx = 0;
-        for (int y = 0; y < 16; y++) {
-            for (int z = 0; z < 16; z++) {
-                for (int x = 0; x < 16; x++) {
-                    BlockState bs = section.getBlockState(x, y, z);
-                    raw[idx++] = (short) (Block.getId(bs) & 0xFFFF);
-                }
-            }
-        }
-        return SectionData.ofArray(raw);
+        return this.chunks.get(ChunkPos.pack(chunkX, chunkZ));
     }
 
     public int getBlockStateId(int x, int y, int z, int airStateId, int paletteSize) {

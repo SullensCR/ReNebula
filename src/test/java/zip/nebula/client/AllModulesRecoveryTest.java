@@ -183,6 +183,13 @@ class AllModulesRecoveryTest {
         }
         assertEquals(1, kotlin.collections.CollectionsKt.listOf((Object) null).size());
 
+        String pestTasksSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/farming/pest/PestVacuumTasks.java"));
+        assertFalse(pestTasksSrc.contains("Entity entity3 = ((LocalPlayer) player)"), "PestVacuumTasks must not cast unreachable Entity to LocalPlayer");
+
+        String flightPlannerSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/util/pathfinding/hyperlane/search/FlightPathPlanner.java"));
+        assertTrue(flightPlannerSrc.contains("hasImmediateAdjacentObstacle"), "FlightPathPlanner must use fast 6-neighbor clearance instead of 343-block scan in A* loop");
+        assertTrue(flightPlannerSrc.contains("margin = 0.05;"), "FlightPathPlanner must fall back to tight clearance for blocked pest approaches");
+
         // Verify WindowInfoAdapter exposes real non-zero IntSize through Compose's WindowInfo contract
         zip.nebula.client.ui.compose.adapter.WindowInfoAdapter adapter = new zip.nebula.client.ui.compose.adapter.WindowInfoAdapter() {
             @Override public boolean isWindowFocused() { return true; }
@@ -264,6 +271,73 @@ class AllModulesRecoveryTest {
             assertEquals(1, state.getBlockStateId(47, 79, -33));
         } finally {
             Files.deleteIfExists(tmpFile);
+            state.resetWorldForMapLoad("");
+        }
+    }
+
+    @Test
+    void flightPathPlannerRoutesAroundObstacleFast() {
+        zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneWorldState state =
+            zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneWorldState.INSTANCE;
+        zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Writer pal =
+            new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneBinaryCodec.Writer(256);
+        pal.writeI32(2);
+        pal.writeU16(0);
+        pal.writeU16(1)
+            .writeF64(0.0).writeF64(0.0).writeF64(0.0)
+            .writeF64(1.0).writeF64(1.0).writeF64(1.0);
+        pal.writeI32(2);
+        pal.writeI32(0).writeU8(0).writeU8(0).writeI32(0).writeU8(0).writeF32(0f).writeU8(0)
+            .writeF32(0f).writeF32(0f).writeF32(0f).writeF32(0f).writeF32(0f).writeF32(0f).writeUtf8("minecraft:air");
+        pal.writeI32(0).writeU8(1).writeU8(16).writeI32(1).writeU8(0).writeF32(0f).writeU8(0)
+            .writeF32(0f).writeF32(0f).writeF32(0f).writeF32(1f).writeF32(1f).writeF32(1f).writeUtf8("minecraft:stone");
+        pal.writeU16(0);
+        state.handleLoadPaletteOpcode(pal.toByteArray());
+        state.resetWorldForMapLoad("garden");
+        try {
+            // Load 3x3 chunks around (0, 0) with a solid wall at x=8, y=64..77, z=0..15
+            for (int cx = -1; cx <= 1; cx++) {
+                for (int cz = -1; cz <= 1; cz++) {
+                    short[] sec = new short[4096];
+                    if (cx == 0 && cz == 0) {
+                        for (int y = 0; y < 14; y++) {
+                            for (int z = 0; z < 16; z++) {
+                                sec[(y << 8) | (z << 4) | 8] = 1;
+                            }
+                        }
+                    }
+                    zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.SectionData[] secs = {
+                        zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.SectionData.ofArray(sec),
+                        zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.SectionData.ofUniform(0)
+                    };
+                    state.getChunkStore().putChunkColumn(
+                        new zip.nebula.client.util.pathfinding.hyperlane.world.HyperlaneChunkStore.ChunkColumn(cx, cz, 4, secs)
+                    );
+                }
+            }
+            var session = zip.nebula.client.util.pathfinding.hyperlane.search.SearchProgressTracker.startSession(
+                new zip.nebula.client.util.pathfinding.search.SearchBudget(0, 50_000, 3000),
+                "flight test"
+            );
+            long t0 = System.nanoTime();
+            var leg = zip.nebula.client.util.pathfinding.hyperlane.search.FlightPathPlanner.planFlight(
+                new net.minecraft.world.phys.Vec3(2.5, 70.0, 8.5),
+                new net.minecraft.world.phys.Vec3(13.5, 70.0, 8.5),
+                false,
+                false,
+                0.5,
+                2.0F,
+                null,
+                1.0F,
+                java.util.Collections.emptyList(),
+                java.util.Collections.emptySet(),
+                session,
+                state
+            );
+            long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+            assertTrue(leg != null, "FlightPathPlanner must route over/around the wall (expanded=" + session.getExpandedCount() + ")");
+            assertTrue(elapsedMs < 250L, "FlightPathPlanner must complete fast around obstacles, took " + elapsedMs + " ms (expanded=" + session.getExpandedCount() + ")");
+        } finally {
             state.resetWorldForMapLoad("");
         }
     }
