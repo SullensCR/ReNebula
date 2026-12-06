@@ -245,6 +245,11 @@ public final class VisitorMenuPricingHelper {
                 return secondary;
             }
         }
+        // Visitor required items can only be auto-bought via Bazaar; non-Bazaar items must stay unpriced (INFINITY)
+        // so VisitorServiceWorkflowHelper cleanly refuses the visitor instead of failing /bz loops.
+        if (buying) {
+            return Double.NaN;
+        }
         Long lbin = BazaarPriceService.INSTANCE.resolveSecondaryEntry(itemId);
         if (lbin != null && lbin.longValue() > 0L) {
             return (double) lbin.longValue();

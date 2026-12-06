@@ -390,5 +390,20 @@ class AllModulesRecoveryTest {
 
         String pestTrackerSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/farming/pest/PestVacuumTrackerHelper.java"));
         assertTrue(pestTrackerSrc.contains("No pests found in Garden."), "Pest Macro must report when toggled with 0 pests");
+
+        // Non-Bazaar required items (e.g. Jack o' Lantern) must return POSITIVE_INFINITY so visitor is refused cleanly.
+        var nonBazaarReqs = zip.nebula.client.feature.farming.visitor.VisitorMenuPricingHelper.resolveOfferRequirementsLocally(
+            java.util.List.of("Jack o' Lantern"),
+            java.util.List.of("Copper")
+        );
+        var reqItem = (zip.nebula.client.feature.farming.visitor.VisitorOfferRequirements.VisitorRequiredItem) nonBazaarReqs.getItems().get(0);
+        assertTrue(Double.isInfinite(reqItem.getDistance()), "Non-Bazaar required visitor item must stay INFINITY");
+
+        String powderGeomSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/mining/powder/PowderChestGeometry.java"));
+        assertFalse(powderGeomSrc.contains("list = (Collection)it2.next()"), "PowderChestGeometry slot-reuse cast must remain fixed");
+        String powderPickSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/mining/powder/PowderLockPicker.java"));
+        assertFalse(powderPickSrc.contains("list2 = (Collection) it.next()"), "PowderLockPicker slot-reuse cast must remain fixed");
+        String terminalSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/dungeonsolvers/terminal/TerminalPuzzleSolver.java"));
+        assertFalse(terminalSrc.contains("it = (Iterator) it2.next()"), "TerminalPuzzleSolver slot-reuse cast must remain fixed");
     }
 }

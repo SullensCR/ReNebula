@@ -664,29 +664,24 @@ public final class PowderLockPicker extends SubTaskBase {
         }
         iterable = (List) list2;
         Iterator it = iterable.iterator();
-        Object obj;
+        Vec3 bestSpot;
         if (!it.hasNext()) {
-            obj = null;
+            bestSpot = null;
         } else {
-            list2 = (Collection) it.next();
-            if (!it.hasNext()) {
-                obj = list2;
-            } else {
-                Vec3 vec3 = (Vec3) list2;
-                double distance = vec3.distanceTo(player.position());
+            bestSpot = (Vec3) it.next();
+            if (it.hasNext()) {
+                double distance = bestSpot.distanceTo(player.position());
                 do {
-                    Object item6 = it.next();
-                    Vec3 vec4 = (Vec3) item6;
+                    Vec3 vec4 = (Vec3) it.next();
                     double distance2 = vec4.distanceTo(player.position());
                     if (Double.compare(distance, distance2) > 0) {
-                        list2 = (Collection) item6;
+                        bestSpot = vec4;
                         distance = distance2;
                     }
                 } while (it.hasNext());
-                obj = list2;
             }
         }
-        return (Vec3) obj;
+        return bestSpot;
     }
 
     public static final Runnable selectUnreachableOnDetour(LockPickSettings lockPickSettings) {

@@ -498,8 +498,7 @@ public final class TerminalPuzzleSolver {
                         Iterator it2 = iterable2.iterator();
                         flag = true;
                         while (it2.hasNext()) {
-                            it = (Iterator) it2.next();
-                            index4 = ((Number) it).intValue();
+                            index4 = ((Number) it2.next()).intValue();
                             if (!Objects.equals(((TerminalCell) terminalBoard.getCells().get(index4)).getItem(), "green_terracotta")) {
                                 flag = false;
                                 break;

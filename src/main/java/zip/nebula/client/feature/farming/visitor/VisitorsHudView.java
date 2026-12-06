@@ -264,28 +264,16 @@ public final class VisitorsHudView {
             MacroStatsTracker.NamedEntry namedEntry4 = (MacroStatsTracker.NamedEntry)macroStatsTracker.getObservableMap().get("Unpriced Visitor Offers");
             if ((namedEntry4 != null ? namedEntry4.getDistance() : 0.0) > 0.0) {
                text = "N/A";
+            } else if (namedEntry == null) {
+               text = "0";
             } else {
-               label165: {
-                  if (namedEntry != null) {
-                     Double distance = namedEntry.getDistance();
-                     double value = distance.doubleValue();
-                     String text2 = "Profit/Loss (Est.)";
-                     boolean matched = Math.abs(value) <= Double.MAX_VALUE && value != 0.0;
-                     str = text2;
-                     Double value2 = matched ? distance : null;
-                     if ((matched ? distance : null) != null) {
-                        double value3 = value2.doubleValue();
-                        String text3 = "%+,.0f";
-                        Object[] objs = new Object[]{value3};
-                        text = String.format(text3, objs);
-                        str = text2;
-                        if (text != null) {
-                           break label165;
-                        }
-                     }
-                  }
-
+               double value = namedEntry.getDistance();
+               if (!Double.isFinite(value)) {
                   text = "N/A";
+               } else if (value == 0.0) {
+                  text = "0";
+               } else {
+                  text = String.format("%+,.0f", value);
                }
             }
          }

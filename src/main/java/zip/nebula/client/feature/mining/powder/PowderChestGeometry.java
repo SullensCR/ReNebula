@@ -188,46 +188,35 @@ public final class PowderChestGeometry {
 
       HORIZONTAL = (List)list;
       Iterator it2 = HORIZONTAL.iterator();
-      Object obj;
+      BlockPos bestSpot;
       if (!it2.hasNext()) {
-         obj = null;
+         bestSpot = null;
       } else {
-         list = (Collection)it2.next();
-         if (!it2.hasNext()) {
-            obj = list;
-         } else {
-            BlockPos pos3 = (BlockPos)list;
-            double distance = WorldUtils.centerOf(pos3).distanceTo(vec);
+         bestSpot = (BlockPos)it2.next();
+         if (it2.hasNext()) {
+            double distance = WorldUtils.centerOf(bestSpot).distanceTo(vec);
 
             do {
-               Object item3 = it2.next();
-               BlockPos pos4 = (BlockPos)item3;
+               BlockPos pos4 = (BlockPos)it2.next();
                double distance2 = WorldUtils.centerOf(pos4).distanceTo(vec);
                if (Double.compare(distance, distance2) > 0) {
-                  list = (Collection)item3;
+                  bestSpot = pos4;
                   distance = distance2;
                }
             } while (it2.hasNext());
-
-            obj = list;
          }
       }
 
-      BlockPos pos5 = ((BlockPos)(obj));
-      if (pos5 != null) {
-         return pos5;
+      if (bestSpot != null) {
+         return bestSpot;
       } else {
          double value2 = vec.x - (double)pos.getX() - 0.5;
          double value3 = vec.z - (double)pos.getZ() - 0.5;
          if (Math.abs(value2) > Math.abs(value3)) {
-            BlockPos pos6 = pos.offset(value2 > 0.0 ? 1 : -1, 0, 0);
-            obj = pos6;
+            return pos.offset(value2 > 0.0 ? 1 : -1, 0, 0);
          } else {
-            BlockPos pos7 = pos.offset(0, 0, value3 > 0.0 ? 1 : -1);
-            obj = pos7;
+            return pos.offset(0, 0, value3 > 0.0 ? 1 : -1);
          }
-
-         return ((BlockPos)(obj));
       }
    }
 
