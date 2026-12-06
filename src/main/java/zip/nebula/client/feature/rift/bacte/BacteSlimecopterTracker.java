@@ -490,7 +490,7 @@ public final class BacteSlimecopterTracker {
       if (index != null) {
          int idx = index;
          if (idx >= CollectionsKt.getLastIndex(items) || elapsedMs == null) {
-            return CollectionsKt.listOf(null);
+            return CollectionsKt.listOf((Object) null);
          } else if (count != 0) {
             return CollectionsKt.listOf(Double.valueOf(((Number)items.get(idx + 1)).doubleValue() * (double)count));
          } else {
@@ -498,7 +498,7 @@ public final class BacteSlimecopterTracker {
             return CollectionsKt.listOf(doubleVals);
          }
       } else {
-         return CollectionsKt.listOf(null);
+         return CollectionsKt.listOf((Object) null);
       }
    }
 

@@ -165,6 +165,24 @@ class AllModulesRecoveryTest {
         String fairyDigSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/qol/fairysoul/FairySoulDigStep.java"));
         assertFalse(fairyDigSrc.contains("iterable2 = (Iterable)obj"), "FairySoulDigStep must not cast BlockPos to Iterable");
 
+        // Ensure no uncast Kotlin varargs-null calls like CollectionsKt.listOf(null) exist in main sources
+        Pattern kotlinNullVarargs = Pattern.compile("\\b(CollectionsKt|SetsKt|MapsKt|SequencesKt|ArraysKt)\\.\\w+\\s*\\(\\s*null\\s*\\)");
+        try (Stream<Path> walk = Files.walk(Path.of("src/main/java"))) {
+            List<String> badVarargs = walk
+                .filter(p -> p.toString().endsWith(".java"))
+                .filter(p -> {
+                    try {
+                        return kotlinNullVarargs.matcher(Files.readString(p)).find();
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                })
+                .map(Path::toString)
+                .toList();
+            assertTrue(badVarargs.isEmpty(), "Found uncast Kotlin varargs-null calls in: " + badVarargs);
+        }
+        assertEquals(1, kotlin.collections.CollectionsKt.listOf((Object) null).size());
+
         // Verify WindowInfoAdapter exposes real non-zero IntSize through Compose's WindowInfo contract
         zip.nebula.client.ui.compose.adapter.WindowInfoAdapter adapter = new zip.nebula.client.ui.compose.adapter.WindowInfoAdapter() {
             @Override public boolean isWindowFocused() { return true; }

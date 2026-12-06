@@ -45,7 +45,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class EntityOutlineRenderer implements AutoCloseable {
    public final EntityOutlineRenderer.OutlineMaskBatch outlineMasks = new EntityOutlineRenderer.OutlineMaskBatch();
    public final QuadInstance quadInstance = new QuadInstance();
-   public final List allFacesWithNull = CollectionsKt.plus(EntityOutlineRenderer.DirectionEntries.ENTRIES, CollectionsKt.listOf(null));
+   public final List allFacesWithNull = CollectionsKt.plus(EntityOutlineRenderer.DirectionEntries.ENTRIES, CollectionsKt.listOf((Object) null));
 
    public final EntityOutlineCollector createCollector(int idx) {
       return new EntityOutlineCollector(this, idx);
