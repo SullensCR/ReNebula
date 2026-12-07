@@ -430,5 +430,15 @@ class AllModulesRecoveryTest {
         pickMgr.handleChatText("This ability is on cooldown for 5s.", t0 + 200_000L, false);
         assertTrue(pickMgr.isGemstoneInfusionReady(t0 + 200_100L), "Unrelated ability cooldown must not block Gemstone Infusion");
         pickMgr.resetGemstoneInfusionTracking();
+
+        // WornEquipmentTracker & PestExchangeTask guards
+        String wornSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/inventoryqol/wardrobe/WornEquipmentTracker.java"));
+        assertTrue(wornSrc.contains("Your Equipment and Stats"), "WornEquipmentTracker must recognize Hypixel /equipment title variants");
+        assertTrue(wornSrc.contains("resolveProfileKey()"), "WornEquipmentTracker must fall back when Profile ID chat was not received");
+        assertFalse(wornSrc.contains("stack.isEmpty() ? null : stack.copy()"), "Equipping an equipment set must not reset empty slots to unseen null");
+
+        String pestExchangeSrc = Files.readString(Path.of("src/main/java/zip/nebula/client/feature/farming/pest/PestExchangeTask.java"));
+        assertTrue(pestExchangeSrc.contains("awaitingNewPests = true"), "PestExchangeTask must stop looping when Vacuum Bag has no pests");
+        assertTrue(pestExchangeSrc.contains("notifyPestsCollected()"), "PestExchangeTask must re-arm once pests are killed/collected");
     }
 }

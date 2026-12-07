@@ -220,6 +220,9 @@ public final class PestVacuumNavigationHelper {
     }
 
     public static void finishWithCallback(PestVacuumController self) {
+        if (PestVacuumController.count > 0) {
+            PestExchangeTask.notifyPestsCollected();
+        }
         Runnable callback = PestVacuumController.primaryNestedState.getCallback();
         self.stopTask();
         if (callback != null) {

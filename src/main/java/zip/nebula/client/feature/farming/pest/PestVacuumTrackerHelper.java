@@ -426,6 +426,7 @@ public final class PestVacuumTrackerHelper {
         String rawText = receive.getMessage().getString();
         if (rawText.contains("for killing a")) {
             self.resolvePestsKilled().applyDistance(1.0);
+            PestExchangeTask.notifyPestsCollected();
         }
         String stripped = NebulaRuntime.parseTextSecondary(rawText);
         if (self.isRunning()) {

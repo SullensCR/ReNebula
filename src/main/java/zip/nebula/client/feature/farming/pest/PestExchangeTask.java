@@ -75,6 +75,13 @@ public final class PestExchangeTask extends SubTaskBase {
 
     public static Instant startedAt = Instant.Companion.getDISTANT_PAST();
 
+    public static volatile boolean awaitingNewPests = false;
+
+    public static void notifyPestsCollected() {
+        awaitingNewPests = false;
+        startedAt = Instant.Companion.getDISTANT_PAST();
+    }
+
     public static final CooldownTimer context = new CooldownTimer(KotlinStdlib.durationZero());
 
     public static final CooldownTimer contextPrimary = new CooldownTimer(DurationKt.toDuration(450, DurationUnit.MILLISECONDS), DurationKt.toDuration(0, DurationUnit.MILLISECONDS), DurationKt.toDuration(250, DurationUnit.MILLISECONDS), null);
@@ -138,7 +145,7 @@ public final class PestExchangeTask extends SubTaskBase {
     }
 
     public final boolean isReadyPrimary() {
-        if (!this.getEnabled()) {
+        if (!this.getEnabled() || awaitingNewPests) {
             return false;
         } else {
             Boolean isBonusActive = GardenPestTracker.resolveEntry(TabListManager.INSTANCE.getStrippedLines()).isBonusActive();
@@ -197,6 +204,7 @@ public final class PestExchangeTask extends SubTaskBase {
                     break;
                 case WAIT_RESULT:
                     if (KotlinStdlib.durationCompare(context.getElapsedDuration(), DurationKt.toDuration(3, DurationUnit.SECONDS)) > 0) {
+                        startedAt = KotlinStdlib.instantPlus(System.INSTANCE.now(), DurationKt.toDuration(2, DurationUnit.MINUTES));
                         this.updateStateFallback();
                     }
                     break;
@@ -267,6 +275,7 @@ public final class PestExchangeTask extends SubTaskBase {
             }
             if (pesthunter == PestExchangeTask.CallOption.WAIT_RESULT && str.contains("Phillip: Thanks for the")) {
                 NebulaChatLogger.processTextAlternate("Pest Exchange", "Emptied the Vacuum Bag!");
+                startedAt = KotlinStdlib.instantPlus(System.INSTANCE.now(), DurationKt.toDuration(15, DurationUnit.SECONDS));
                 this.updateStateFallback();
             }
         }
@@ -461,6 +470,8 @@ public final class PestExchangeTask extends SubTaskBase {
                         this.updateStateFallback();
                     } else {
                         NebulaChatLogger.processText("Pest Exchange", "The Vacuum Bag has no Pests to exchange");
+                        awaitingNewPests = true;
+                        startedAt = KotlinStdlib.instantPlus(System.INSTANCE.now(), DurationKt.toDuration(10, DurationUnit.MINUTES));
                         this.updateStateFallback();
                     }
                 }

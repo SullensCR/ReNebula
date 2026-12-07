@@ -173,7 +173,7 @@ public final class WornEquipmentTracker {
                         }
                         stack2 = ItemStack.EMPTY;
                     } else {
-                        stack2 = stack.isEmpty() ? null : stack.copy();
+                        stack2 = stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
                     }
                     stacks[i] = stack2;
                 }
@@ -186,16 +186,60 @@ public final class WornEquipmentTracker {
         wornEquipmentTracker.applyEnabled(flag);
     }
 
+    public static String resolveProfileKey() {
+        String extended = SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT();
+        if (extended != null && !extended.isEmpty()) {
+            return extended;
+        }
+        LocalPlayer player = MinecraftAccessor.getPlayer();
+        String playerUuid = player != null ? player.getStringUUID() : "";
+        String profileName = SkyBlockProfileTracker.INSTANCE.getAUX_TEXT();
+        if (profileName != null && !profileName.isEmpty()) {
+            return playerUuid.isEmpty() ? "profile:" + profileName : playerUuid + ":" + profileName;
+        }
+        return playerUuid;
+    }
+
+    private ListTag findSavedEquipmentList(CompoundTag root, String primaryKey) {
+        ListTag direct = (ListTag) OptionalsKt.getOrNull(root.getList(primaryKey));
+        if (direct != null) {
+            return direct;
+        }
+        LocalPlayer player = MinecraftAccessor.getPlayer();
+        String playerUuid = player != null ? player.getStringUUID() : "";
+        String profileName = SkyBlockProfileTracker.INSTANCE.getAUX_TEXT();
+        if (profileName != null && !profileName.isEmpty()) {
+            String altKey = playerUuid.isEmpty() ? "profile:" + profileName : playerUuid + ":" + profileName;
+            ListTag alt = (ListTag) OptionalsKt.getOrNull(root.getList(altKey));
+            if (alt != null) {
+                return alt;
+            }
+        }
+        if (!playerUuid.isEmpty()) {
+            ListTag byUuid = (ListTag) OptionalsKt.getOrNull(root.getList(playerUuid));
+            if (byUuid != null) {
+                return byUuid;
+            }
+        }
+        // If only one saved profile exists in worn_equipment.dat and we don't have Profile ID yet, load it.
+        if (SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT().isEmpty() && root.keySet().size() == 1) {
+            String soleKey = root.keySet().iterator().next();
+            return (ListTag) OptionalsKt.getOrNull(root.getList(soleKey));
+        }
+        return null;
+    }
+
     private void updateState() {
-        String extended_text = SkyBlockProfileTracker.INSTANCE.getEXTENDED_TEXT();
-        if (!Objects.equals(extended_text, label) && MinecraftAccessor.getPlayer() != null) {
+        String profileKey = resolveProfileKey();
+        if (!Objects.equals(profileKey, label) && MinecraftAccessor.getPlayer() != null) {
+            ItemStack[] previous = itemStackArray;
+            boolean hadPreviousKey = !label.isEmpty();
             this.applyEnabled(true);
-            label = extended_text;
+            label = profileKey;
             itemStackArray = new ItemStack[4];
-            if (extended_text.length() != 0) {
-                ListTag orNull = (ListTag) OptionalsKt.getOrNull(this.getCompoundTag().getList(extended_text));
-                if (orNull != null) {
-                    ListTag listTag = orNull;
+            if (!profileKey.isEmpty()) {
+                ListTag listTag = findSavedEquipmentList(this.getCompoundTag(), profileKey);
+                if (listTag != null) {
                     RegistryOps registryOps = MinecraftAccessor.getPlayer().registryAccess().createSerializationContext(NbtOps.INSTANCE);
                     int idx = 0;
                     for (int i = Math.min(4, listTag.size()); idx < i; idx++) {
@@ -216,6 +260,15 @@ public final class WornEquipmentTracker {
                                 }
                                 itemStackArray[idx] = stack;
                             }
+                        }
+                    }
+                }
+                // Preserve already-seen slots if key upgraded mid-session (e.g. fallback key -> Profile ID UUID).
+                if (hadPreviousKey && previous != null) {
+                    for (int i = 0; i < 4; i++) {
+                        if (itemStackArray[i] == null && previous[i] != null) {
+                            itemStackArray[i] = previous[i];
+                            enabled = true;
                         }
                     }
                 }
@@ -295,7 +348,10 @@ public final class WornEquipmentTracker {
             enabledPrimary = true;
             this.applyContainerScreen(containerScreen);
         } else {
-            boolean flag = text != null && (Objects.equals(text, "Stats & Equipment") || PATTERN.matches(text));
+            boolean flag = text != null && (Objects.equals(text, "Stats & Equipment")
+                || Objects.equals(text, "Your Equipment and Stats")
+                || Objects.equals(text, "Equipment")
+                || PATTERN.matches(text));
             if (!flag) {
                 if (enabledPrimary) {
                     this.applyEnabled(true);
