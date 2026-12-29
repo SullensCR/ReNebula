@@ -46,7 +46,7 @@ repositories {
 }
 
 loom {
-    accessWidenerPath.set(file("src/main/resources/nebula-game-access.accesswidener"))
+    accessWidenerPath.set(file("src/main/resources/renebula-game-access.accesswidener"))
 }
 
 val minecraftVersion = providers.gradleProperty("minecraft_version").get()

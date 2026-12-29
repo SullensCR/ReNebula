@@ -2,9 +2,9 @@
 
 ## Project Structure
 
-ReNebula is a Java 25 and Kotlin client-side Fabric mod for Minecraft 26.2. Java sources live in `src/main/java/zip/nebula/client/`, with `ReNebulaEntrypoint` as the Fabric entrypoint. Look in `feature/` for feature logic, `module/` for module definitions, `ui/` for client UI, and `mixins/` for Minecraft hooks. Kotlin Compose adapters and facades live under `src/main/kotlin/`.
+ReNebula is a Java 25 and Kotlin client-side Fabric mod for Minecraft 26.2. Java sources live in `src/main/java/zip/renebula/client/`, with `ReNebulaEntrypoint` as the Fabric entrypoint. Look in `feature/` for feature logic, `module/` for module definitions, `ui/` for client UI, and `mixins/` for Minecraft hooks. Kotlin Compose adapters and facades live under `src/main/kotlin/`.
 
-`src/main/resources/` holds the Fabric manifest, mixin configuration, and access widener. Shaders, fonts, images, and audio are under `src/main/resources/assets/nebula/`. Tests mirror the Java package tree under `src/test/java/`.
+`src/main/resources/` holds the Fabric manifest, mixin configuration, and access widener. Shaders, fonts, images, and audio are under `src/main/resources/assets/renebula/`. Tests mirror the Java package tree under `src/test/java/`.
 
 ## Build and Run
 
@@ -16,7 +16,7 @@ Run the checked-in Gradle wrapper with JDK 25. Set `JAVA_HOME` to your JDK 25 in
 
 ## Coding Style
 
-Match indentation in the file you edit. Java production sources use both three and four spaces. Kotlin and Java tests use four. Use PascalCase for types, lowerCamelCase for methods and fields, and lowercase package names. Name mixin classes with the `Mixin` prefix and register new ones in `nebula.mixins.json`. The Gradle build configures no dedicated formatter or linter.
+Match indentation in the file you edit. Java production sources use both three and four spaces. Kotlin and Java tests use four. Use PascalCase for types, lowerCamelCase for methods and fields, and lowercase package names. Name mixin classes with the `Mixin` prefix and register new ones in `renebula.mixins.json`. The Gradle build configures no dedicated formatter or linter.
 
 ## Testing
 

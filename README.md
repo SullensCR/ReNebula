@@ -15,9 +15,9 @@ ReNebula/
 ├── gradle/wrapper/               # Gradle wrapper JAR and distribution properties
 └── src/
     └── main/
-        ├── java/                 # Java 25 mod sources (zip.nebula.client.*)
+        ├── java/                 # Java 25 mod sources (zip.renebula.client.*)
         ├── kotlin/               # Kotlin 2.4.21 Compose / coroutine / utility adapters
-        └── resources/            # fabric.mod.json, nebula.mixins.json, shaders, fonts, audio, textures
+        └── resources/            # fabric.mod.json, renebula.mixins.json, shaders, fonts, audio, textures
 ```
 
 ## Build Commands
@@ -62,9 +62,9 @@ All other UI, networking, caching, serialization, command, and event-bus runtime
 
 | Domain | Packages | Description |
 |---|---|---|
-| **Entrypoint & Client Core** | `zip.nebula.client`, `zip.nebula.client.bootstrap`, `zip.nebula.client.core`, `zip.nebula.client.identity`, `zip.nebula.client.command` | Fabric `ReNebulaEntrypoint`, `NebulaClient` lifecycle, local Minecraft user profile (`IdentityService`), client bootstrap, LiteCommands registration |
-| **Modules & Config** | `zip.nebula.client.module`, `zip.nebula.client.config` | `ModuleBase`, `ModuleRegistry`, per-module config persistence, serialization helpers |
-| **SkyBlock Features & Macros** | `zip.nebula.client.feature.*` | Dungeons, Farming, Foraging, Fishing, Mining, Garden, Slayer, Kuudra, Diana, Combat, Hunting, Miscellaneous, Cosmetics, Visuals, HUD overlays, macro scheduling, and failsafes |
-| **Compose & Skia UI** | `zip.nebula.client.ui.*` | Compose Desktop / Skiko HUD & ClickGUI renderer, color/theme palettes, component widgets, shaders, and custom font assets |
-| **Event Bus & Mixins** | `zip.nebula.client.event`, `zip.nebula.client.mixins.*` | KEventBus event hierarchy and Sponge Mixin hooks across GUI, HUD, input, network, rendering, Compose/GLFW, world, and accessors |
-| **Networking & Utilities** | `zip.nebula.client.network.*`, `zip.nebula.client.util.*`, `zip.nebula.client.nativebridge` | HTTP/WebSocket clients, pathfinding, rotation, inventory, entity/world math, and JNA OS window/scroll helpers |
+| **Entrypoint & Client Core** | `zip.renebula.client`, `zip.renebula.client.bootstrap`, `zip.renebula.client.core`, `zip.renebula.client.identity`, `zip.renebula.client.command` | Fabric `ReNebulaEntrypoint`, `NebulaClient` lifecycle, local Minecraft user profile (`IdentityService`), client bootstrap, LiteCommands registration |
+| **Modules & Config** | `zip.renebula.client.module`, `zip.renebula.client.config` | `ModuleBase`, `ModuleRegistry`, per-module config persistence, serialization helpers |
+| **SkyBlock Features & Macros** | `zip.renebula.client.feature.*` | Dungeons, Farming, Foraging, Fishing, Mining, Garden, Slayer, Kuudra, Diana, Combat, Hunting, Miscellaneous, Cosmetics, Visuals, HUD overlays, macro scheduling, and failsafes |
+| **Compose & Skia UI** | `zip.renebula.client.ui.*` | Compose Desktop / Skiko HUD & ClickGUI renderer, color/theme palettes, component widgets, shaders, and custom font assets |
+| **Event Bus & Mixins** | `zip.renebula.client.event`, `zip.renebula.client.mixins.*` | KEventBus event hierarchy and Sponge Mixin hooks across GUI, HUD, input, network, rendering, Compose/GLFW, world, and accessors |
+| **Networking & Utilities** | `zip.renebula.client.network.*`, `zip.renebula.client.util.*`, `zip.renebula.client.nativebridge` | HTTP/WebSocket clients, pathfinding, rotation, inventory, entity/world math, and JNA OS window/scroll helpers |
