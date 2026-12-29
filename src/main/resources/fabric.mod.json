@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "id": "nebula",
   "version": "2.5.10",
-  "name": "OpenNebula",
+  "name": "ReNebula",
   "description": "Open-source SkyBlock Fabric client mod for Minecraft 26.2.",
   "icon": "assets/nebula/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": [
-      "zip.nebula.client.OpenNebulaEntrypoint"
+      "zip.nebula.client.ReNebulaEntrypoint"
     ]
   },
   "mixins": [

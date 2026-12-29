@@ -227,7 +227,7 @@ final class AuctionNovaHandler {
                 if (!resumingFromSocket) {
                     token = NebulaClient.INSTANCE.getSessionStatus();
                     if (token == null || StringsKt.isBlank(token)) {
-                        AuctionHelperModule.INSTANCE.sendNovaChatNotice("\u00a7cNova requires an active Nebula backend session (unavailable in offline OpenNebula).");
+                        AuctionHelperModule.INSTANCE.sendNovaChatNotice("\u00a7cNova requires an active Nebula backend session (unavailable in offline ReNebula).");
                         break;
                     }
                     authFailed = new BooleanRef();

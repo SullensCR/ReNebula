@@ -261,9 +261,8 @@ public final class DungeonRoomNameUtil {
                   (((Number)((Entry)list8.get(0)).getKey()).intValue() + ((Number)((Entry)list8.get(1)).getKey()).intValue()) / 2
                );
             } else {
-               pair8 = (Pair)((Entry)list5.get(0)).getKey();
+               int column = ((Number)((Entry)list5.get(0)).getKey()).intValue();
                Iterable iterable4 = list8;
-               Object item9 = pair8;
                int index2 = 0;
 
                for (Object item5 : iterable4) {
@@ -273,7 +272,7 @@ public final class DungeonRoomNameUtil {
                }
 
                dungeonRoomNameUtil = this;
-               pair8 = TuplesKt.to(item9, index2 / list8.size());
+               pair8 = TuplesKt.to(column, index2 / list8.size());
             }
 
             dungeonRoomNameUtil.pairPrimary = pair8;

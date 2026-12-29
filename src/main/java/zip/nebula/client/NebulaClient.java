@@ -126,7 +126,7 @@ public final class NebulaClient {
     public static final String BRANCH;
     public static final String COMMIT_HASH;
     public static volatile boolean devMode = true;
-    public static final Logger LOGGER = LoggerFactory.getLogger("OpenNebula");
+    public static final Logger LOGGER = LoggerFactory.getLogger("ReNebula");
     public static final Lazy CONFIG_DIR_LAZY = LazyKt.lazy((Function0) NebulaClient::resolveConfigDirectory);
     public static String sessionStatus = "open-source";
     public static final Lazy USER_PROFILE_LAZY;
@@ -165,14 +165,14 @@ public final class NebulaClient {
             return;
         }
         String shortCommit = COMMIT_HASH != null && COMMIT_HASH.length() > 7 ? COMMIT_HASH.substring(0, 7) : COMMIT_HASH;
-        LOGGER.info("OpenNebula {} ({} @ {}) starting early load...", VERSION, BRANCH, shortCommit);
+        LOGGER.info("ReNebula {} ({} @ {}) starting early load...", VERSION, BRANCH, shortCommit);
         try {
             File dir = this.getConfigDir();
             if (dir != null && !dir.exists()) {
                 dir.mkdirs();
             }
         } catch (Throwable t) {
-            LOGGER.warn("Failed to create OpenNebula config directory during early load", t);
+            LOGGER.warn("Failed to create ReNebula config directory during early load", t);
         }
         try {
             ComposePlatformInit.INSTANCE.drawPlatformInit();
@@ -192,11 +192,11 @@ public final class NebulaClient {
         if (!INITIALIZED.compareAndSet(false, true)) {
             return;
         }
-        LOGGER.info("Initializing OpenNebula {}...", VERSION);
+        LOGGER.info("Initializing ReNebula {}...", VERSION);
         this.registerCoreEventListeners();
         this.initializeClientSubsystems();
-        Runtime.getRuntime().addShutdownHook(new Thread(this::runShutdownSequence, "OpenNebula-Shutdown"));
-        LOGGER.info("OpenNebula {} initialized successfully.", VERSION);
+        Runtime.getRuntime().addShutdownHook(new Thread(this::runShutdownSequence, "ReNebula-Shutdown"));
+        LOGGER.info("ReNebula {} initialized successfully.", VERSION);
     }
 
     private void registerCoreEventListeners() {
@@ -285,7 +285,7 @@ public final class NebulaClient {
         try {
             ClientGeneralSettings.INSTANCE.runNativeAction();
         } catch (Throwable t) {
-            LOGGER.error("Failed to initialize OpenNebula client settings", t);
+            LOGGER.error("Failed to initialize ReNebula client settings", t);
         }
         try {
             SkyblockerCompat.INSTANCE.handleSkyblocker();
@@ -305,12 +305,12 @@ public final class NebulaClient {
         try {
             ModuleRegistry.INSTANCE.initializeAllModules();
         } catch (Throwable t) {
-            LOGGER.error("Failed to initialize OpenNebula modules", t);
+            LOGGER.error("Failed to initialize ReNebula modules", t);
         }
         try {
             NebulaCommandRegistry.INSTANCE.initializeCommands();
         } catch (Throwable t) {
-            LOGGER.error("Failed to initialize OpenNebula commands", t);
+            LOGGER.error("Failed to initialize ReNebula commands", t);
         }
         try {
             HypixelElectionService.INSTANCE.updateHypixelElection();

@@ -363,7 +363,10 @@ public final class LeversDeviceFeature implements FeatureBase {
 
     private Boolean canBlockPos(BlockPos pos) {
         PendingClick pending = ACTIVE_ENTRIES_BY_KEY.get(pos);
-        return pending != null ? pending.isPowered() : ENTRIES_BY_KEY.get(pos);
+        if (pending != null) {
+            return pending.isPowered();
+        }
+        return ENTRIES_BY_KEY.get(pos);
     }
 
     private List<BlockPos> collectItems() {

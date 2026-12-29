@@ -22,7 +22,7 @@ import zip.nebula.client.util.kotlin.CoroutineUtils;
 public final class IdentityService {
     public static final IdentityService INSTANCE = new IdentityService();
     public static final CoroutineScope AUTH_SCOPE = CoroutineScopeKt.CoroutineScope(
-        Dispatchers.getIO().plus(CoroutineUtils.supervisorJob()).plus(new CoroutineName("OpenNebula startup"))
+        Dispatchers.getIO().plus(CoroutineUtils.supervisorJob()).plus(new CoroutineName("ReNebula startup"))
     );
     public static final Lazy SOUNDS_DEFERRED_LAZY = LazyKt.lazy(
         (Function0) IdentityService::preloadAlertSounds

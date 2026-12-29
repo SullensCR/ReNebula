@@ -489,7 +489,7 @@ public final class LocalStatisticsStore {
             new ProfileChangelog(
                 "opennebula-2.5.10-local",
                 NebulaClient.VERSION,
-                "OpenNebula " + NebulaClient.VERSION,
+                "ReNebula " + NebulaClient.VERSION,
                 "Standalone open-source release with local persistence",
                 "### What's New\n"
                     + "- **Local Dashboard & Stats**: Macro time, starts, failsafes, XP, profit, and the 30-day activity calendar are tracked and persisted locally in `Nebula/stats.json`.\n"

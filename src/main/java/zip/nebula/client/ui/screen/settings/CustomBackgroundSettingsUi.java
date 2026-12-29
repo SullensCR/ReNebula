@@ -170,7 +170,7 @@ public final class CustomBackgroundSettingsUi {
             }
             MainMenuOverlayUi.renderSection(
                     "layout-grid",
-                    "Open Nebula settings",
+                    "ReNebula settings",
                     (Function0) rememberedOpenSettings,
                     null,
                     "Nebula Settings",

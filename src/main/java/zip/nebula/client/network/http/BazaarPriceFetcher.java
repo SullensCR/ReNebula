@@ -334,7 +334,7 @@ public final class BazaarPriceFetcher {
             HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(COFL_BIN_URL_PREFIX + encodedId + "/bin"))
                 .timeout(Duration.ofSeconds(3))
-                .header("User-Agent", "OpenNebula/2.5.10")
+                .header("User-Agent", "ReNebula/2.5.10")
                 .GET()
                 .build();
             java.net.http.HttpResponse<String> response = COFL_HTTP.send(request, BodyHandlers.ofString());

@@ -338,7 +338,7 @@ public final class PathfindingMapCache {
     }
 
     private Object resolveMapCache(Continuation continuation) {
-        // OpenNebula runs offline without Nebula's authenticated remote asset CDN (world-cache.zip HTTP 401);
+        // ReNebula runs offline without Nebula's authenticated remote asset CDN (world-cache.zip HTTP 401);
         // use the local on-disk .hlw caches in `cache` directly without stalling startup on a 401 request.
         cache.mkdirs();
         return Unit.INSTANCE;
